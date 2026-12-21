@@ -1,0 +1,76 @@
+from pathlib import Path
+import os
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    opts={'channel':'chrome'} if os.path.exists('C:/Program Files/Google/Chrome/Application/chrome.exe') else {}
+    if os.name=='nt' and not opts:
+        paths=list((Path(os.environ['LOCALAPPDATA'])/'ms-playwright').glob('chromium_headless_shell-*/**/chrome-headless-shell.exe'))
+        if paths: opts['executable_path']=str(paths[-1])
+    b=p.chromium.launch(headless=True,args=['--enable-unsafe-swiftshader','--ignore-gpu-blocklist'],**opts)
+    page=b.new_page(viewport={'width':1366,'height':768})
+    errors=[]
+    page.on('pageerror',lambda e: (errors.append(str(e)),print(str(e),flush=True) if len(errors)<3 else None))
+    page.on('console',lambda m: print(m.type,m.text[:500],flush=True))
+    page.goto(Path('dist/index.html').resolve().as_uri())
+    page.wait_for_load_state('networkidle')
+    def snap(name):
+        page.screenshot(path='tests/'+name+'.png')
+    snap('menu')
+    page.click('#configure')
+    page.click('#laps button:first-child')
+    page.click('#content .primary')
+    assert page.inner_text('#lapCount')=='1'
+    page.click('#start')
+    page.wait_for_selector('#hud:visible',timeout=45000)
+    snap('grid')
+    page.keyboard.down('w')
+    page.wait_for_function("Number(document.querySelector('#speed').innerText)>40",timeout=60000)
+    snap('onboard')
+    page.keyboard.press('c')
+    page.wait_for_timeout(250)
+    page.keyboard.press('c')
+    page.wait_for_timeout(400)
+    snap('racing')
+    page.keyboard.up('w')
+    page.keyboard.press('Escape')
+    page.wait_for_selector('#panel[open]')
+    page.get_by_text('Sound on').click()
+    page.get_by_text('Sound off').click()
+    page.get_by_text('Resume').click()
+    page.keyboard.press('p')
+    page.get_by_text('Restart race').click()
+    page.wait_for_selector('#lights:visible')
+    page.keyboard.press('p')
+    page.get_by_text('Main menu').click()
+    page.set_viewport_size({'width':390,'height':844})
+    snap('mobile')
+    page.click('#controls')
+    page.get_by_text('Got it').click()
+    page.set_viewport_size({'width':1080,'height':608})
+    page.add_init_script("""const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = f=>raf(now=>f(now*12));""")
+    page.reload()
+    page.wait_for_load_state('networkidle')
+    page.click('#start')
+    page.wait_for_selector('#hud:visible')
+    page.keyboard.down('w')
+    page.wait_for_selector('#panel[open]',timeout=150000)
+    page.keyboard.up('w')
+    assert page.get_by_text('Race again').is_visible()
+    assert 'Finished P0' not in page.inner_text('#panel')
+    assert page.locator('#panel .you').count()==1
+    snap('finish')
+    assert page.locator('#panel').evaluate('(el)=>el.scrollHeight <= el.clientHeight')
+    page.get_by_text('TV replay').click()
+    page.wait_for_timeout(600)
+    snap('replay')
+    page.click('#endReplay')
+    page.get_by_text('Main menu').click()
+    record=page.inner_text('#record')
+    assert record!='--:--.---'
+    page.reload()
+    page.wait_for_load_state('networkidle')
+    assert page.inner_text('#record')==record
+    assert not errors,errors[:2]
+    print('Browser smoke test passed')
+    b.close()
