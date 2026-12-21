@@ -9,7 +9,7 @@ export function distantModel(color) {
   const pieces = []
   const rubber = 0x12131a
   function piece(shape, c, x, y, z, tilt = 0) {
-    const g = shape.index ? shape.toNonIndexed() : shape
+    const g = shape
     const rgb = new T.Color(c)
     const colors = new T.BufferAttribute(
       new Float32Array(g.attributes.position.count * 3),

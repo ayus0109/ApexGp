@@ -168,17 +168,25 @@
         </button>
       </div>
       <svg id="minimap" class="map" viewBox="-55 -655 990 1060"></svg>
+      <div id="rivalLeft" class="rival" hidden></div>
+      <div id="rivalRight" class="rival" hidden></div>
       <div id="telemetry">
         <strong id="limiter"></strong>
         <div class="rev"><div></div></div>
         <div class="readout">
-          <span id="gear"></span><strong id="speed"></strong> KM/H
+          <span id="gear"></span><strong id="speed"></strong>
+          <span class="unit">KM/H</span>
+          <div class="pedals" aria-label="Brake and throttle">
+            <div><i id="brakeBar"></i></div>
+            <div><i id="gasBar"></i></div>
+          </div>
         </div>
         <div class="energy">
           <b>ERS</b>
           <div><i></i></div>
           <span></span>
         </div>
+        <div class="rack" aria-label="Steering"><i id="rack"></i></div>
       </div>
       <div id="lights" hidden><i></i><i></i><i></i><i></i><i></i></div>
       <div id="message"></div>

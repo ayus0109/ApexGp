@@ -3,6 +3,7 @@ import * as T from 'three'
 import { length, frame, damp, clamp } from './circuit.js'
 import { gap } from './race.js'
 import { fitTyres, makeCar } from './car.js'
+import { loadAero } from './bodywork.js'
 import { racingLine } from './line.js'
 import { puddles } from './water.js'
 import { cockpit } from './cockpit.js'
@@ -19,7 +20,7 @@ export async function world(canvas, cars) {
     powerPreference: 'high-performance',
   })
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.PCFShadowMap
+  renderer.shadowMap.type = T.PCFSoftShadowMap
   const camera = new T.PerspectiveCamera(54, 1, 0.065, 2100)
   const scene = new T.Scene()
   const update = await scenery(scene)
@@ -58,23 +59,35 @@ export async function world(canvas, cars) {
     reflectionWeather = weather
     for (const o of dynamic) o.visible = true
   }
-  const models = cars.map((c, i) => {
+  const attachAero = await loadAero()
+  const models = cars.map((c) => {
     const model = makeCar(c.color, c.name === 'You', c.id)
-    if (c.name !== 'You')
-      model.group.traverse((part) => {
-        if (part.isMesh && part.geometry.attributes.position.count < 600)
-          part.castShadow = false
-      })
-    model.near = [model.chassis, ...model.wheels]
+    attachAero(model, c.color)
+    // Small trim and brake details fall below a texel in the directional
+    // shadow map. Let the bodywork, tread and wings carry the silhouette.
+    model.group.traverse((part) => {
+      if (part.isMesh && part.geometry.attributes.position.count < 240)
+        part.castShadow = false
+    })
+    model.near = [
+      model.chassis,
+      ...model.wheels,
+      ...model.wheels.slice(0, 2).map((w) => w.upright),
+    ]
     model.far = distantModel(c.color)
     // Only the roots of the live car meshes need transforms each frame.
     model.group.traverse((o) => {
-      if (o.isMesh && o !== model.chassis.flap) {
+      if (o.isMesh && !model.near.includes(o)) {
         o.updateMatrix()
         o.matrixAutoUpdate = false
       }
     })
     model.group.add(model.far)
+    // Write car depth before the road so covered asphalt skips its expensive
+    // reflection and microfacet shader. Group sort keys reset at nested groups.
+    model.group.traverse((part) => {
+      if (part.isGroup) part.renderOrder = c.name === 'You' ? -3 : -1
+    })
     for (const flap of model.chassis.front) flap.matrixAutoUpdate = true
     scene.add(model.group)
     return model
@@ -157,7 +170,7 @@ export async function world(canvas, cars) {
         delta < (mode === 6 ? 12 : 320) &&
         (!c.finished || c === p || c.d < race.options.laps * length + 450)
       if (!group.visible) continue
-      const { p: center, r, t, angle } = frame(c.d)
+      const { p: center, r, t, angle, bank } = frame(c.d)
       group.position.copy(center).addScaledVector(r, c.x)
       if (c.pit)
         group.position.y +=
@@ -165,6 +178,7 @@ export async function world(canvas, cars) {
           (c.stop ? 0.105 * Math.sin((Math.PI * c.stop) / c.stopTotal) : 0)
       group.rotation.set(Math.asin(t.y), -angle - c.yaw, 0, 'YXZ')
       const detail =
+        c === p ||
         (Math.abs(delta) < limit && delta > -4) ||
         (mode === 7 && Math.abs(c.d - (Math.floor(p.d / 95) * 95 + 79)) < 55)
       models[c.id].far.visible = !detail
@@ -181,7 +195,7 @@ export async function world(canvas, cars) {
         )
         flap.rotation.x = -0.000002 * c.v * c.v - 0.08 * c.wingDamage
       }
-      chassis.rotation.set(c.pitch, 0, c.roll - (frame(c.d).bank || 0) * 0.55)
+      chassis.rotation.set(c.pitch, 0, c.roll - bank * 0.55)
       const flash =
         (race.wet && (race.time + c.id * 0.119) % 0.32 < 0.17) ||
         c.braking > 0.35 ||
@@ -193,7 +207,9 @@ export async function world(canvas, cars) {
           c.stop / c.stopTotal < 0.74 &&
           c.stop / c.stopTotal > 0.32
         )
-        wheel.scale.y = c.tyres[i].puncture ? 0.83 : 1
+        // Lose rolling radius on both axes so a punctured wheel doesn't wobble.
+        const flat = c.tyres[i].puncture
+        wheel.scale.set(1, flat ? 0.83 : 1, flat ? 0.83 : 1)
         if (wheel.disc) {
           const heat = clamp((c.tyres[i].brake - 380) / 460, 0, 1)
           wheel.disc.material.color.setRGB(
@@ -208,8 +224,13 @@ export async function world(canvas, cars) {
           c.x + wheel.position.x - wheel.position.z * Math.sin(c.yaw),
         )
         wheel.position.y =
-          0.365 + 0.05 * clamp(1 - Math.abs(edge - 8.08) / 0.72, 0, 1)
-        if (i < 2) wheel.rotation.y = -c.wheelAngle
+          (flat ? 0.303 : 0.365) +
+          0.05 * clamp(1 - Math.abs(edge - 8.08) / 0.72, 0, 1)
+        if (i < 2) {
+          const upright = wheel.upright
+          upright.position.copy(wheel.position)
+          upright.rotation.y = wheel.rotation.y = -c.wheelAngle
+        }
       }
     }
     ghost.visible = !!race.ghost
@@ -221,10 +242,12 @@ export async function world(canvas, cars) {
     }
     const car = models[p.id].group
 
-    const look = clamp(p.yaw * 0.51 + p.sideslip * 0.26, -0.145, 0.145)
-    swing = dt ? damp(swing, look, 9, dt) : look
+    // The camera follows chassis heading, even when crossing the track.
+    // Filter a small slip / turn lead in car space, never the circuit tangent.
+    const look = clamp(p.sideslip * 0.42 - p.yawRate * 0.072, -0.13, 0.13)
+    swing = dt ? damp(swing, look, 10, dt) : look
     boostZoom = dt ? damp(boostZoom, p.boost ? 2.75 : 0, 6, dt) : 0
-    const angle = -car.rotation.y - p.yaw + (onboard ? p.yaw : swing)
+    const angle = -car.rotation.y + (mode === 0 || far ? swing : 0)
     const shake =
       ((Math.abs(p.x) > 7.45 ? 0.019 : 0.002) * p.v) / 60 +
       p.impact * 0.059 +
@@ -281,8 +304,7 @@ export async function world(canvas, cars) {
       )
     camera.rotation.set(pitch, -angle, p.roll * (onboard ? 0.68 : 0.31), 'YXZ')
     if (mode === 3) camera.position.addScaledVector(frame(p.d).r, 0.115)
-    if (mode === 4)
-      camera.rotation.y -= clamp(frame(p.d + 15).bend * 3, -0.09, 0.09)
+    if (mode === 4) camera.rotation.y -= clamp(p.yawRate * 0.065, -0.075, 0.075)
     if (mode === 6)
       camera.rotation.set(-car.rotation.x - 0.09, -angle + Math.PI, 0, 'YXZ')
     camera.fov =
@@ -298,7 +320,7 @@ export async function world(canvas, cars) {
       camera.fov = clamp(340 / camera.position.distanceTo(car.position), 13, 44)
     }
     camera.updateProjectionMatrix()
-    update(camera, car.position, sky)
+    update(camera, car.position, sky, race)
     const d = (p.d + length) % length
     scene.environment = reflections[Number(d > 198 && d < length - 175)].texture
     updateCockpit(race, onboard)

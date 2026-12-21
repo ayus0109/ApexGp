@@ -22,6 +22,7 @@ export function puddles(renderer, scene, surface, hero) {
     if (
       prior === race &&
       mode === lastMode &&
+      race.time >= last &&
       race.time - last < (quality === 2 ? 0.05 : quality === 1 ? 0.052 : 0.083)
     )
       return

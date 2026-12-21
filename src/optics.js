@@ -159,12 +159,14 @@ export function optics(renderer) {
  uniform vec2 stepUV;
  uniform float cutoff;
  void main(){
-  vec3 sum=vec3(0.);
-  for(int i=-3;i<=3;i++){
-    vec3 value=texture2D(inputMap,st+stepUV*float(i)).rgb;
-    sum+=min(max(value-vec3(cutoff),vec3(0.)),vec3(5.))*exp(-.21*float(i*i));
+  vec3 threshold=vec3(cutoff);
+  vec3 sum=.28*clamp(texture2D(inputMap,st).rgb-threshold,0.,5.);
+  for(int i=-1;i<=1;i+=2){
+    vec2 dir=stepUV*float(i);
+    sum+=.28*clamp(texture2D(inputMap,st+dir*1.2).rgb-threshold,0.,5.);
+    sum+=.08*clamp(texture2D(inputMap,st+dir*2.6).rgb-threshold,0.,5.);
   }
-  gl_FragColor=vec4(sum*.265,1.);
+  gl_FragColor=vec4(sum,1.);
  }`)
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), composite)
   quad.frustumCulled = false

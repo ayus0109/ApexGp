@@ -519,8 +519,90 @@ kbd {
 #telemetry {
   bottom: 4vh;
   right: 2.2vw;
-  width: 13em;
-  padding: 1em 1.25em;
+  width: 14.8em;
+  padding: 0.84em 1.08em 0.67em;
+  background: linear-gradient(120deg, #070b14ea, #111620e0);
+  border: 1px solid #ffffff21;
+  border-radius: 1.2em 0.28em;
+}
+.readout {
+  margin: 0.15em 0 0.26em;
+}
+.unit {
+  color: #c3ccd9;
+  font-size: 0.69em;
+}
+.pedals {
+  display: flex;
+  height: 2.6em;
+  gap: 0.21em;
+  margin-left: auto;
+}
+.pedals div {
+  width: 0.53em;
+  border-radius: 0.1em;
+  background: #ffffff23;
+}
+.pedals i {
+  display: block;
+  height: 100%;
+  transform-origin: bottom;
+  background: #25f993;
+}
+#brakeBar {
+  background: #ff2d45;
+}
+.rack {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #ffffff68 45%,
+    #fff 50%,
+    #ffffff68 55%,
+    transparent
+  );
+  position: relative;
+  margin-top: 0.65em;
+  height: 2px;
+}
+#rack {
+  position: absolute;
+  transform: translate(-50%, -0.19em);
+  width: 0.79em;
+  height: 0.53em;
+  background: #fff;
+  border-radius: 1px;
+}
+.rival {
+  position: absolute;
+  top: 48%;
+  width: 1em;
+  height: 2.4em;
+  filter: drop-shadow(0 2px 3px #000b);
+}
+.rival::after {
+  content: '';
+  display: block;
+  height: 100%;
+  background: #ff2436;
+  clip-path: polygon(0 50%, 100% 0, 100% 27%, 55% 50%, 100% 73%, 100% 100%);
+}
+#rivalLeft {
+  left: 4vw;
+}
+#rivalRight {
+  right: 4vw;
+  transform: scaleX(-1);
+}
+.rev {
+  mask-image: repeating-linear-gradient(
+    90deg,
+    #000 0 5.55%,
+    transparent 5.55% 6.6667%
+  );
+}
+.rev div {
+  transform-origin: left;
 }
 .readout,
 .energy {
@@ -605,6 +687,10 @@ kbd {
 }
 #message.alert {
   background: #d70819ed;
+}
+#message.caution {
+  background: #ffdb30;
+  color: #11141a;
 }
 #message:empty {
   display: none;
@@ -989,6 +1075,15 @@ select {
     700 0.83em Inter,
     sans-serif;
   color: #ffdc77;
+  font-style: normal;
+  font-weight: 800;
+  text-align: center;
+  background: #0a0e16;
+  border: 1px solid currentColor;
+  border-radius: 1em;
+  min-width: 1.52em;
+  padding: 0.05em 0.19em;
+  line-height: 1.23;
 }
 #timing {
   width: 15.3em;

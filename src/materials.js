@@ -48,9 +48,12 @@ export function batch(parent) {
     if (!mesh.isMesh || mesh.material.transparent) continue
     const m = mesh.material
     mesh.updateMatrix()
-    const g = mesh.geometry.index
-      ? mesh.geometry.toNonIndexed()
-      : mesh.geometry.clone()
+    // Preserve the vertex cache for the wheel tori and curved body panels.
+    const g = mesh.geometry.clone()
+    if (!g.index)
+      g.setIndex(
+        Array.from({ length: g.attributes.position.count }, (_, i) => i),
+      )
     g.applyMatrix4(mesh.matrix)
     for (const key of Object.keys(g.attributes))
       if (!['position', 'normal', 'uv'].includes(key)) g.deleteAttribute(key)

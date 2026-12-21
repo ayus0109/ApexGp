@@ -43,6 +43,47 @@ const carbonPrint = painted(256, 256, (c, w, h) => {
     for (let j = 0; j < 32; j++) c.fillRect(i * 4, j * 8 + (i % 2) * 4, 4, 4)
 })
 const composite = paint(0xffffff, 0.34, 0.35, { map: carbonPrint })
+// The halo's UV runs continuously from the left shoulder to the right.
+function haloFinish(color) {
+  const map = painted(2048, 192, (ctx, w, h) => {
+    ctx.fillStyle = '#14171c'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = '#252930'
+    for (let x = 0; x < w; x += 5)
+      for (let y = -15; y < h; y += 20) ctx.fillRect(x, y + (x % 20), 5, 9)
+    for (const side of [-1, 1]) {
+      ctx.save()
+      ctx.translate(w / 2, 0)
+      ctx.scale(side, 1)
+      ctx.fillStyle = '#' + new T.Color(color).getHexString()
+      ctx.fillRect(314, 0, 710, h)
+      ctx.fillRect(1, 0, 18, h)
+      ctx.fillStyle = '#f5f2e8'
+      ctx.fillRect(318, 0, 7, h)
+      ctx.fillRect(27, 0, 4, h)
+      for (let j = 0; j < 4; j++) {
+        ctx.fillRect(336 + j * 13, 0, 9 - j * 2, h)
+      }
+      ctx.fillStyle = '#121316'
+      ctx.fillRect(422, 0, 151, h)
+      ctx.fillRect(756, 0, 268, h)
+      ctx.fillStyle = '#f1ede3'
+      for (let y = 7; y < h; y += 48) {
+        for (let j = 0; j < 3; j++) {
+          ctx.beginPath()
+          const x = 448 + j * 29
+          ctx.moveTo(x, y)
+          ctx.lineTo(x + 20, y)
+          ctx.lineTo(x + 34, y + 26)
+          ctx.lineTo(x + 14, y + 26)
+          ctx.fill()
+        }
+      }
+      ctx.restore()
+    }
+  })
+  return paint(0xffffff, 0.29, 0.29, { map })
+}
 const light = flat(0xffffff, {
   map: painted(64, 96, (ctx, w, h) => {
     ctx.fillStyle = '#590211'
@@ -339,7 +380,11 @@ export function makeCar(color, hero, id) {
       [0.32, 0.63, 0.197],
     ].map((p) => new T.Vector3(...p)),
   )
-  add(group, new T.TubeGeometry(halo, 38, 0.024, 8), carbon)
+  add(
+    group,
+    new T.TubeGeometry(halo, hero ? 68 : 38, 0.024, hero ? 16 : 8),
+    hero ? haloFinish(color) : carbon,
+  )
   if (hero) {
     for (const s of [-1, 1]) {
       const verts = [],
@@ -432,29 +477,8 @@ export function makeCar(color, hero, id) {
           )
       rod(alloy, [s * 0.161, 0.498, z + 0.2], [s * 0.823, 0.256, z], 0.018)
     }
-    const firstWing = group.children.length
-    for (let j = 0; j < 4; j++) {
-      const f = box(
-        j === 2 ? body : carbon,
-        s * 0.525,
-        0.102 + j * 0.051,
-        -2.607 + j * 0.114,
-        0.94,
-        0.035,
-        0.183,
-        -0.23,
-      )
-      f.rotation.y = -s * 0.13
-    }
-    box(body, s * 0.992, 0.197, -2.337, 0.027, 0.254, 0.53, -0.14)
-    box(carbon, s * 0.965, 0.077, -2.372, 0.098, 0.024, 0.61)
     const wing = new T.Group()
     wing.position.z = -2.18
-    for (const mesh of group.children.slice(firstWing)) {
-      mesh.position.z += 2.18
-      wing.add(mesh)
-    }
-    batch(wing)
     group.front.push(wing)
     group.add(wing)
   }
@@ -528,5 +552,5 @@ export function makeCar(color, hero, id) {
     0,
     false,
   ).rotation.x = -Math.PI / 2
-  return { group: chassis, chassis: group, wheels, illuminate }
+  return { group: chassis, chassis: group, wheels, illuminate, color }
 }

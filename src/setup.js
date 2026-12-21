@@ -11,6 +11,8 @@ export const limits = {
   fuel: ['Starting fuel kg', 4, 50, 16],
   fov: ['Onboard FOV', 58, 90, 72],
   seat: ['Seat height mm', -50, 70, 0],
+  stickDead: ['Stick dead zone %', 0, 25, 9],
+  stickCurve: ['Stick response exponent ×100', 100, 220, 145],
 }
 export const choices = {
   compound: ['Auto', ...compounds],

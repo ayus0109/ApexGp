@@ -13,24 +13,21 @@ import {
   buffer,
 } from './materials.js'
 import { sunset, pavement } from './sunset.js'
+import { rubberLine } from './asphalt.js'
 import atlasURL from './paddock.webp'
 import groveURL from './grove.webp'
 import skyURL from './sky.webp'
 
 const rng = random(34)
-function surface(grass = false) {
+function grassSurface() {
   const map = painted(1024, 1024, (ctx, w, h) => {
     const data = ctx.createImageData(w, h)
     for (let j = 0; j < w * h; j++) {
-      const x = (j % w) / w,
-        y = Math.floor(j / w) / h
-      const l = grass
-        ? (rng() - 0.5) * 55 + 7 * Math.sin(x * 63)
-        : (rng() - 0.5) * 45 +
-          (rng() - 0.5) * 19 +
-          Math.sin(x * 51 + y * 6.28) * 2
-      const rgb = grass ? [104, 119, 58] : [88, 88, 93]
-      for (let i = 0; i < 3; i++) data.data[j * 4 + i] = rgb[i] + l
+      const x = (j % w) / w
+      const l = (rng() - 0.5) * 55 + 7 * Math.sin(x * 63)
+      data.data[j * 4] = 104 + l
+      data.data[j * 4 + 1] = 119 + l
+      data.data[j * 4 + 2] = 58 + l
       data.data[j * 4 + 3] = 255
     }
     ctx.putImageData(data, 0, 0)
@@ -38,17 +35,66 @@ function surface(grass = false) {
       ctx.fillStyle = rng() < 0.5 ? '#00000016' : '#ffffff12'
       ctx.fillRect(rng() * w, rng() * h, 1 + rng() * 1.8, rng() * 7)
     }
-    if (!grass)
-      for (let i = 0; i < 900; i++) {
-        const x = (rng() < 0.5 ? 0.28 : 0.72) * w + (rng() + rng() - 1) * 115,
-          y = rng() * h
-        ctx.fillStyle = '#110d1706'
-        ctx.fillRect(x, y, 1 + rng() * 13, 50 + rng() * 590)
-      }
   })
   map.wrapS = map.wrapT = T.RepeatWrapping
   return matte(0xffffff, { map, side: T.DoubleSide })
 }
+
+function gridPaint(scene) {
+  const noise = random(991)
+  const map = painted(384, 768, (c, w, h) => {
+    // Forward is up the bitmap. Use metres for the box and front axle locator.
+    c.translate(w / 2, h * 0.6875)
+    c.scale(w / 4, -h / 8)
+    c.fillStyle = '#eeeede'
+    c.fillRect(-1.55, 2.8, 3.1, 0.14)
+    for (const side of [-1, 1]) {
+      c.fillRect(side * 1.5 - 0.05, 1.55, 0.1, 1.25)
+      c.fillStyle = '#ffc227'
+      c.fillRect(side * 1.5 - 0.29, 1.68, 0.58, 0.095)
+      c.fillStyle = '#eeeede'
+    }
+    c.globalCompositeOperation = 'destination-out'
+    for (let i = 0; i < 2700; i++)
+      c.fillRect(noise() * 3.3 - 1.65, 1.52 + noise() * 1.45, 0.011, 0.017)
+    c.globalCompositeOperation = 'source-over'
+    for (const side of [-1, 1]) {
+      const tread = c.createLinearGradient(0, -2.5, 0, 5.5)
+      tread.addColorStop(0, '#0f0d1400')
+      tread.addColorStop(0.1, '#0f0d1442')
+      tread.addColorStop(0.34, '#0f0d1421')
+      tread.addColorStop(1, '#0f0d1400')
+      c.fillStyle = tread
+      for (let i = 0; i < 56; i++) {
+        c.globalAlpha = 0.2 + noise() * 0.45
+        c.fillRect(
+          side * 0.82 + (noise() + noise() - 1) * 0.37,
+          -2.5,
+          noise() * 0.072,
+          8,
+        )
+      }
+    }
+  })
+  const vertices = [],
+    uv = [],
+    indices = []
+  for (let i = 0; i < 20; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const d = grid(i) - 2.5 + j * 2
+      for (const edge of [-1, 1]) {
+        const p = position(d, lane(i) + edge * 2, 0.014)
+        vertices.push(p.x, p.y, p.z)
+      }
+      uv.push(0, j / 4, 1, j / 4)
+      const k = i * 10 + j * 2
+      if (j > 0) indices.push(k - 2, k - 1, k, k, k - 1, k + 1)
+    }
+  }
+  const marking = matte(0xffffff, { map, transparent: true, depthWrite: false })
+  add(scene, buffer(vertices, uv, indices), marking, 0, 0, 0, false)
+}
+
 export async function scenery(scene) {
   const loader = new T.TextureLoader()
   const [sky, grove, atlas] = await Promise.all(
@@ -58,9 +104,9 @@ export async function scenery(scene) {
   sky.colorSpace = T.SRGBColorSpace
   const light = sunset(scene, sky)
   atlas.colorSpace = T.SRGBColorSpace
-  atlas.anisotropy = 12
+  atlas.anisotropy = 8
   const road = pavement(),
-    grass = surface(true)
+    grass = grassSurface()
   const street = venue.theme === 'street'
   if (venue.theme === 'mesa') grass.color.setHex(0xdf9453)
   if (venue.theme === 'moor') grass.color.setHex(0xaccded)
@@ -75,6 +121,13 @@ export async function scenery(scene) {
     c.fillRect(0, h / 2, w, h / 2)
     for (let j = 0; j < 24; j++) {
       const y = (j * h) / 24
+      const relief = c.createLinearGradient(0, y, 0, y + h / 24)
+      relief.addColorStop(0, '#10091687')
+      relief.addColorStop(0.14, '#10091610')
+      relief.addColorStop(0.91, '#ffffff16')
+      relief.addColorStop(1, '#ffedd763')
+      c.fillStyle = relief
+      c.fillRect(0, y, w, h / 24)
       c.fillStyle = '#16121966'
       c.fillRect(0, y, w, 2)
       c.fillStyle = '#ffffff67'
@@ -114,7 +167,29 @@ export async function scenery(scene) {
     ['VELOCITY', '#c71426'],
     ['NORTHSTAR', '#18355d'],
     ['SOLAR  27', '#ffca19', '#14141b'],
-  ].map((args) => matte(0xffffff, { map: label(...args) }))
+  ].map((args) => {
+    const map = label(...args)
+    const { width, height } = map.image
+    const c = map.image.getContext('2d')
+    const grime = c.createLinearGradient(0, 0, 0, height)
+    grime.addColorStop(0, '#fff1')
+    grime.addColorStop(0.08, '#0000')
+    grime.addColorStop(0.65, '#13101a09')
+    grime.addColorStop(1, '#100e1b94')
+    c.fillStyle = grime
+    c.fillRect(0, 0, width, height)
+    c.strokeStyle = '#17142188'
+    c.lineWidth = 6
+    c.strokeRect(0, 0, width, height)
+    for (const x of [11, width - 11])
+      for (const y of [10, height / 2, height - 10]) {
+        c.fillStyle = '#0b0c1288'
+        c.fillRect(x - 3, y - 2, 7, 7)
+        c.fillStyle = '#c5c5ccba'
+        c.fillRect(x - 2, y - 2, 4, 4)
+      }
+    return matte(0xffffff, { map })
+  })
   function strip(
     mat,
     xa,
@@ -146,14 +221,16 @@ export async function scenery(scene) {
     return add(scene, buffer(verts, uv, ids), mat, 0, 0, 0, false)
   }
   const surfaceMesh = strip(road, -7.6, 0, 7.6, 0, length / 106)
-  const laneMat = matte(0x50525b)
-  for (const start of [-201, length - 201]) {
-    const end = start + 361
-    strip(laneMat, 7.4, 0.075, 11.85, 0.075, 6, start, end)
-    strip(white, 8.15, 0.085, 8.26, 0.085, 6, start + 88, end - 76)
-    strip(white, 8.9, 0.09, 11.36, 0.09, 6, start + 160, start + 160.18)
-    strip(white, 8.9, 0.09, 11.36, 0.09, 6, start + 166, start + 166.18)
-  }
+  const updateRubber = rubberLine(surfaceMesh.geometry)
+  // frame() wraps negative distances. The lane only needs one continuous strip.
+  const laneMat = matte(0xe7e7ef, { map: road.map })
+  const pit = strip(laneMat, 7.4, 0.075, 11.85, 0.075, 32, -201, 160)
+  const laneUV = pit.geometry.getAttribute('uv')
+  for (let i = 0; i < laneUV.count; i++)
+    laneUV.setX(i, 0.35 + laneUV.getX(i) * 0.3)
+  strip(white, 8.15, 0.085, 8.26, 0.085, 6, -113, 84)
+  strip(white, 8.9, 0.09, 11.36, 0.09, 6, -41, -40.82)
+  strip(white, 8.9, 0.09, 11.36, 0.09, 6, -35, -34.82)
   const turf = matte(0x47785e)
   const blocks = new Map()
   const obj = new T.Object3D()
@@ -168,9 +245,13 @@ export async function scenery(scene) {
     blocks.get(mat).push(obj.matrix.clone())
   }
   const trees = []
+  // Follow the rail instead of intersecting the inside of tight corners with
+  // eight-metre straight boxes. Each sponsor shares one indexed mesh per lap.
+  const panels = signs.map(() => ({ vertices: [], uv: [], indices: [] }))
+  const panelCount = Math.round(length / 8)
+  const span = length / panelCount
   for (const side of [-1, 1]) {
     const s = side
-    strip(white, s * 7.15, 0.012, s * 7.31, 0.012)
     strip(kerb, s * 7.45, 0.018, s * 8.52, 0.065, 5)
     strip(turf, s * 8.52, 0.061, s * 9.1, 0.012)
     strip(grass, s * 8.51, 0, s * 32, -0.22, 15, 0, length, 2)
@@ -181,11 +262,18 @@ export async function scenery(scene) {
     strip(fence, s * 12, 0.88, s * 12, 3.15, 1.65, 0, length, 1.32)
     for (let d = 0; d < length; d += 5.5)
       block(metal, d, s * 12, 1.6, 0.093, 3.2, 0.1)
-    for (let d = 0; d < length; d += 8) {
-      if (d % 220 < 89 || d < 96 || d > length - 80) {
-        const m =
-          signs[(Math.floor((d + 80) / 110) + (s < 0 ? 1 : 0)) % signs.length]
-        block(m, d, s * 11.78, 0.56, 8.12, 1.13, 0.13, 0, (-s * Math.PI) / 2)
+    for (let i = 0; i < panelCount; i++) {
+      const d = i * span
+      if (d % 220 >= 89 && d >= 96 && d <= length - 80) continue
+      const index =
+        (Math.floor((d + 80) / 110) + (s < 0 ? 1 : 0)) % signs.length
+      const { vertices, uv, indices } = panels[index]
+      for (let j = 0; j <= 4; j++) {
+        const k = vertices.length / 3
+        const p = position(d - s * span * (j / 4 - 0.5), s * 11.74)
+        vertices.push(p.x, p.y - 0.02, p.z, p.x, p.y + 1.13, p.z)
+        uv.push(j / 4, 0, j / 4, 1)
+        if (j) indices.push(k - 2, k, k - 1, k - 1, k, k + 1)
       }
     }
     for (let i = 0; i < 570; i++) {
@@ -211,6 +299,9 @@ export async function scenery(scene) {
       }
     }
   }
+  panels.forEach(({ vertices, uv, indices }, i) =>
+    add(scene, buffer(vertices, uv, indices), signs[i], 0, 0, 0, false),
+  )
   const forest = new T.InstancedMesh(
     new T.PlaneGeometry(),
     flat(0xe1edff, { map: grove, side: T.DoubleSide, alphaTest: 0.52 }),
@@ -234,13 +325,7 @@ export async function scenery(scene) {
   trees.forEach((t, i) => forest.setMatrixAt(i, t))
   cull(forest, trees, 450)
   scene.add(forest)
-  for (let j = 0; j < 10; j++) {
-    const d = grid(j),
-      x = lane(j)
-    block(white, d + 2.86, x, 0.018, 3.1, 0.017, 0.13)
-    for (const s of [-1, 1])
-      block(white, d + 2.22, x + 1.5 * s, 0.018, 0.1, 0.017, 1.28)
-  }
+  gridPaint(scene)
   for (let i = 0; i < 48; i++)
     for (let j = 0; j < 3; j++)
       block(
@@ -411,6 +496,10 @@ export async function scenery(scene) {
         block(scarlet, d, side * 11.3, 0.75, 0.8, 1.5, 41)
       }
   }
+  const boards = [150, 100, 50].map((dist) => [
+    dist,
+    matte(0xffffff, { map: label(String(dist), '#fff', '#050613', 1.6) }),
+  ])
   for (let d = 150; d < length; d += 10) {
     const k = frame(d).bend
     if (Math.abs(k) < 0.011) continue
@@ -420,10 +509,7 @@ export async function scenery(scene) {
       for (let j = 0; j < 3; j++)
         block(scarlet, d + 4 * j, -side * 8.75, 0.4, 0.15, 0.8, 0.15)
     }
-    for (const dist of [150, 100, 50]) {
-      const m = matte(0xffffff, {
-        map: label(String(dist), '#fff', '#050613', 1.6),
-      })
+    for (const [dist, m] of boards) {
       block(m, d - dist, -Math.sign(k) * 13.55, 3.83, 1.95, 1.02, 0.084)
       block(metal, d - dist, -Math.sign(k) * 13.55, 1.72, 0.085, 3.51, 0.085)
     }
@@ -438,7 +524,9 @@ export async function scenery(scene) {
     scene.add(set)
   }
   const seen = new T.Vector3(9999, 0, 0)
-  const update = (camera, p, weather = 0) => {
+  const update = (camera, p, weather = 0, race) => {
+    updateRubber(race)
+    road.userData.water.moisture.value = race?.water ?? Number(weather > 0)
     if (seen.distanceToSquared(p) > 24 * 24) {
       seen.copy(p)
       for (const { mesh, groups, radius } of clusters) {

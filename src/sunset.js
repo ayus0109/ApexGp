@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { add, random, painted } from './materials.js'
+import { tyreDeposits } from './asphalt.js'
 
 export const lightDirection = new T.Vector3(0.166, 0.205, -1).normalize()
 
@@ -65,7 +66,8 @@ export function sunset(scene, sky) {
     0,
     false,
   )
-  dome.renderOrder = -10
+  // Fill only uncovered sky pixels after writing opaque geometry depth.
+  dome.renderOrder = 100
   scene.fog = new T.FogExp2(0x92868a, 0.00246)
   const sun = new T.DirectionalLight(0xffd29d, 4.65)
   const ambient = new T.HemisphereLight(0xd6e4ff, 0x777682, 1.28)
@@ -103,6 +105,8 @@ export function sunset(scene, sky) {
 // track coordinates, but the fine aggregate is sampled on a different scale.
 export function pavement() {
   const rng = random(3409)
+  const deposits = tyreDeposits()
+  deposits.anisotropy = 4
   const grain = painted(1024, 1024, (ctx, w, h) => {
     const data = ctx.createImageData(w, h)
     for (let i = 0; i < data.data.length; i += 4) {
@@ -115,25 +119,34 @@ export function pavement() {
     ctx.putImageData(data, 0, 0)
   })
   grain.colorSpace = T.NoColorSpace
+  // Isotropic noise has no directional features to preserve at glancing angles.
+  grain.anisotropy = 1
   grain.wrapS = grain.wrapT = T.RepeatWrapping
   const map = painted(1536, 2048, (c, w, h) => {
-    c.fillStyle = '#55565b'
+    c.fillStyle = '#595a5e'
     c.fillRect(0, 0, w, h)
-    for (let i = 0; i < 36000; i++) {
+    for (let i = 0; i < 30000; i++) {
       const x = rng() * w,
         y = rng() * h
-      c.fillStyle = rng() < 0.5 ? '#03041107' : '#bcc3c807'
+      c.fillStyle = rng() < 0.5 ? '#03041109' : '#bcc3c809'
       const radius = 2 + rng() ** 3 * 45
       for (const j of [-1, 0, 1]) {
+        if (y + j * h < -radius || y + j * h > h + radius) continue
         c.beginPath()
         c.ellipse(x, y + j * h, radius * 0.45, radius, 0, 0, Math.PI * 2)
         c.fill()
       }
     }
-    for (let i = 0; i < 3400; i++) {
-      const x = (rng() < 0.5 ? 0.27 : 0.73) * w + (rng() + rng() - 1) * 240
-      c.fillStyle = '#05081607'
-      c.fillRect(x, 0, 1 + rng() * 9, h)
+    // Older rubber along the two sides of the grid. The main groove is
+    // applied separately in the shader since it moves from apex to apex.
+    for (let i = 0; i < 1350; i++) {
+      const x = (rng() < 0.5 ? 0.28 : 0.72) * w + (rng() + rng() - 1) * 200
+      const y = rng() * h
+      const size = rng() * h * 0.82
+      c.fillStyle = '#05081609'
+      const width = 2 + rng() * 11
+      c.fillRect(x, y, width, size)
+      if (y + size > h) c.fillRect(x, y - h, width, size)
     }
     for (let i = 0; i < 120; i++) {
       const x = rng() * w,
@@ -145,17 +158,38 @@ export function pavement() {
       for (let j = 0; j < 36; j++) c.lineTo(x + j * 0.71 + rng() * 7, y + j * 6)
       c.stroke()
     }
-    for (let i = 0; i < 24000; i++) {
-      const x = rng() ** 2 * 184,
-        y = rng() * h
-      c.fillStyle = '#110f1588'
-      c.fillRect(rng() < 0.5 ? x : w - x, y, rng() * 4, rng() * 6)
-    }
     for (const x of [w * 0.333, w * 0.667]) {
-      c.fillStyle = '#18171c50'
-      c.fillRect(x, 0, 2, h)
-      c.fillStyle = '#b5b2ae23'
-      c.fillRect(x + 2, 0, 1, h)
+      c.fillStyle = '#18171c6b'
+      c.fillRect(x, 0, 3, h)
+      c.fillStyle = '#b5b2ae3f'
+      c.fillRect(x + 3, 0, 2, h)
+    }
+    // Embed the boundary paint in the asphalt so it catches reflections,
+    // stays flush with the road and never z-fights in a low nose camera.
+    for (const side of [-1, 1]) {
+      const x = w * (0.5 + (side * 7.23) / 15.2)
+      c.fillStyle = '#dfdfd5'
+      c.fillRect(x - 8, 0, 16, h)
+      for (let i = 0; i < 3300; i++) {
+        c.fillStyle = rng() < 0.12 ? '#51525bef' : '#52525b36'
+        c.fillRect(x + rng() * 19 - 10, rng() * h, 0.5 + rng() * 2, rng() * 7)
+      }
+    }
+    // Loose rubber collects away from the racing line. Use a broad size
+    // distribution with small cast shadows and a glint on the raised edges.
+    for (let i = 0; i < 13000; i++) {
+      const edge = 8 + rng() ** 2 * 239
+      if (edge > 25 && edge < 48 && rng() < 0.84) continue
+      const x = rng() < 0.5 ? edge : w - edge
+      const y = rng() * h
+      const width = 1 + rng() ** 3 * 3.8
+      const height = width * (0.55 + rng() * 0.82)
+      c.fillStyle = '#15131759'
+      c.fillRect(x + 1, y + 1, width + 1, height + 1)
+      c.fillStyle = '#131318ce'
+      c.fillRect(x, y, width, height)
+      c.fillStyle = '#9b989563'
+      c.fillRect(x, y, width * 0.6, 1)
     }
   })
   map.wrapT = T.RepeatWrapping
@@ -166,21 +200,24 @@ export function pavement() {
   })
   road.userData.water = {
     wet: { value: 0 },
+    moisture: { value: 0 },
+    aggregate: { value: grain },
+    tyreMap: { value: deposits },
     reflectionMap: { value: null },
     reflectionMatrix: { value: new T.Matrix4() },
   }
   road.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, road.userData.water)
     shader.vertexShader =
-      'varying vec4 reflected; uniform mat4 reflectionMatrix;\n' +
+      'attribute vec3 linePath; attribute float buildup; varying vec4 rubberUV; varying vec4 reflected; uniform mat4 reflectionMatrix;\n' +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         `#include <project_vertex>
+    rubberUV=vec4(linePath,buildup);
     reflected=reflectionMatrix*modelMatrix*vec4(transformed,1.);`,
       )
-    shader.uniforms.aggregate = { value: grain }
     shader.fragmentShader =
-      'uniform sampler2D aggregate, reflectionMap; varying vec4 reflected; uniform float wet;\n' +
+      'uniform sampler2D aggregate, reflectionMap, tyreMap; varying vec4 rubberUV; varying vec4 reflected; uniform float wet, moisture;\n' +
       shader.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -189,22 +226,24 @@ export function pavement() {
    vec2 coord=vMapUv*vec2(2.9,6.);
    vec3 noise=texture2D(aggregate,coord).rgb-.5;
    float stain=texture2D(aggregate,coord*.038).r-.5;
-   float seam=1.-smoothstep(.0,.31,abs(vMapUv.x-.5));
-   diffuseColor.rgb*=max(.21,1.+noise.x*1.36+stain*.38+noise.y*.31);
+   vec2 rubber=texture2D(tyreMap,rubberUV.xy).rg;
+   float polish=clamp(rubber.r*(.66+.37*rubberUV.z+.58*rubberUV.w)+rubber.g*(.10+.86*rubberUV.z),0.,1.);
+   diffuseColor.rgb*=max(.21,1.+noise.x*1.42+stain*.48+noise.y*.31)*(1.-.61*polish);
    `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `
    #include <roughnessmap_fragment>
-   roughnessFactor=clamp(.739+noise.r*.23+stain*.17+seam*.056,.5,.94);
+   roughnessFactor=clamp(.798+noise.r*.29+stain*.19-polish*.19-moisture*.18,.34,.97);
    `,
         )
         .replace(
           '#include <normal_fragment_maps>',
           `
    #include <normal_fragment_maps>
-   normal=normalize(normal+vec3(noise.y,noise.x*.5,noise.z)*.18);
+   // World-space microfacets stay attached to the asphalt as the camera turns.
+   normal=normalize(normal+mat3(viewMatrix)*vec3(noise.y,0.,noise.z)*(.20-.06*polish));
    `,
         )
         .replace(
@@ -212,7 +251,7 @@ export function pavement() {
           `
    if(wet>.5 && reflected.w>0.){
      vec2 uvWater=reflected.xy/reflected.w*.5+.5;
-     float waterDepth=smoothstep(-.15,.16,stain+noise.y*.2);
+     float waterDepth=smoothstep(-.15,.16,stain+noise.y*.2-.13*polish);
      float rough=.26+.74*(1.-waterDepth);
      vec2 ripple=texture2D(aggregate,coord*vec2(.17,1.1)).gb-.5;
      uvWater+=vec2(.014,.055)*(noise.gb+.74*ripple)*rough;
@@ -223,7 +262,7 @@ export function pavement() {
      }
      float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
      float mixAmount=(.16+waterDepth*.23+fresnel*.32)*(1.-smoothstep(30.,98.,reflected.w));
-     outgoingLight=mix(outgoingLight*.64,reflectedLight,mixAmount);
+     outgoingLight=mix(outgoingLight*(1.-.36*moisture),reflectedLight,mixAmount*moisture);
    }
    #include <opaque_fragment>
    `,

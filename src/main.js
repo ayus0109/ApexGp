@@ -9,7 +9,7 @@ import { settingsForm, modes } from './setup.js'
 import { gearLabel, shift } from './power.js'
 import './style.css'
 import { frame, length, mapPath, mapPoint, pace } from './circuit.js'
-import { Race, gearAt, rpmAt, playerIndex } from './race.js'
+import { Race, gap, playerIndex } from './race.js'
 import { world } from './view.js'
 import { audioOn, unlock, beep, sound } from './audio.js'
 
@@ -193,7 +193,7 @@ function setup() {
     ['laps', 'Laps', [1, 3, 5], (v) => v],
     ['difficulty', 'Difficulty', ['Rookie', 'Sport', 'Pro'], (_, i) => i],
     ['camera', 'Camera', cameras, (_, i) => i],
-    ['assist', 'Steering assist', ['On', 'Off'], (_, i) => !i],
+    ['assist', 'Stability assist', ['On', 'Off'], (_, i) => !i],
     ['quality', 'Graphics', ['Performance', 'Adaptive', 'Ultra'], (_, i) => i],
     ['weather', 'Weather', weather, (_, i) => i],
     ['blur', 'Motion blur', ['On', 'Off'], (_, i) => !i],
@@ -760,7 +760,13 @@ function hud() {
         (fastest === c && c.times.length
           ? '<span style="color:#db97ff">&#9670;</span>'
           : '') +
-        '<em>' +
+        '<em style="color:' +
+        (c.penalty || c.pit
+          ? '#fff'
+          : ['#ff6378', '#ffdf5e', '#fff', '#57ea90', '#50afff'][
+              c.tyres[0].compound
+            ]) +
+        '">' +
         (c.pit
           ? 'PIT'
           : c.penalty
@@ -820,7 +826,26 @@ function hud() {
           : ''
   el('gear').textContent = gearLabel(p)
   el('speed').textContent = Math.round(Math.abs(p.v) * 3.6)
-  $('.rev div').style.width = p.rev * 100 + '%'
+  el('brakeBar').style.transform = 'scaleY(' + p.braking + ')'
+  el('gasBar').style.transform = 'scaleY(' + p.throttle + ')'
+  el('rack').style.left = 50 + p.steer * 48 + '%'
+  $('.rev div').style.clipPath =
+    'inset(0 ' +
+    Math.min(100, Math.max(0, ((1 - p.rev) * 100) / 0.44)) +
+    '% 0 0)'
+  let left = false,
+    right = false
+  if (!race.qualifying && !p.pit && state === 'racing') {
+    for (const rival of order) {
+      if (rival === p || rival.pit || rival.finished || rival.dnf) continue
+      const away = gap(p, rival)
+      if (away < -5.4 || away > 2.5 || Math.abs(rival.x - p.x) > 4.5) continue
+      if (rival.x < p.x) left = true
+      else right = true
+    }
+  }
+  el('rivalLeft').hidden = !left
+  el('rivalRight').hidden = !right
   $('.energy i').style.width = p.charge * 100 + '%'
   $('.energy span').textContent = Math.round(p.charge * 100) + '%'
   el('lights').hidden = state !== 'grid'
@@ -850,6 +875,11 @@ function hud() {
                   : p.boost
                     ? 'ERS boost'
                     : ''
+  const message = el('message')
+  message.classList.toggle(
+    'caution',
+    !!race.flag && message.textContent === race.flag,
+  )
   const flagDot = el('incident')
   flagDot.style.display = race.flag ? '' : 'none'
   if (race.flag) {
@@ -909,10 +939,15 @@ function controls() {
   padPause = pauseButton
   padCamera = camera
   const x = pad.axes[0] || 0
-  const axis = Math.sign(x) * Math.max(0, (Math.abs(x) - 0.09) / 0.91) ** 1.45
+  const { stickDead, stickCurve } = race.player.setup
+  const dead = stickDead / 100
+  const axis =
+    Math.sign(x) *
+    Math.max(0, (Math.abs(x) - dead) / (1 - dead)) ** (stickCurve / 100)
   return {
     ...input,
     axis,
+    clutch: input.clutch || buttons[10]?.pressed,
     rear: input.rear || buttons[1]?.pressed,
     gas: input.gas || buttons[7]?.value,
     brake: input.brake || buttons[6]?.value,
