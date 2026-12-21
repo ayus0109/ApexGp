@@ -1,0 +1,12 @@
+* text=auto
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.blend binary
+*.bin binary
+*.webp binary
+*.png binary
+*.jpg binary
+dist/index.html linguist-generated=true -diff

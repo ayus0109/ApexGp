@@ -1,6 +1,43 @@
-from pathlib import Path
+"""Run an offline smoke test against a built index.html and a fresh profile."""
+
+import json
 import os
+from pathlib import Path
+import subprocess
+import sys
+
 from playwright.sync_api import sync_playwright
+
+
+def prepare_lap(page):
+    """Send a race's worth of stick and pedal inputs without altering game state."""
+    recording = subprocess.check_output(["node", "tests/record-lap.js"], text=True)
+    page.add_init_script("""
+        const {frameMs, frames} = """ + recording + """;
+        const raf = window.requestAnimationFrame.bind(window);
+        let last, now = 1000000;
+        // Use a fixed frame interval so the simulation consumes each input
+        // for the same number of 120 Hz steps on fast and slow GPUs.
+        window.requestAnimationFrame = fn => raf(t => {
+            if (t !== last) {
+                last = t;
+                now += frameMs;
+            }
+            fn(now);
+        });
+        const buttons = Array.from({length: 17}, () => ({pressed: false, value: 0}));
+        const pad = {mapping: 'standard', buttons, axes: [0]};
+        let index = 0;
+        navigator.getGamepads = () => {
+            if (document.querySelector('#lights')?.hidden && index < frames.length) {
+                [pad.axes[0], buttons[7].value, buttons[6].value] = frames[index++];
+            }
+            return [pad];
+        };
+    """)
+    return json.loads(recording)["lapTime"]
+
+
 with sync_playwright() as p:
     opts={'channel':'chrome'} if os.path.exists('C:/Program Files/Google/Chrome/Application/chrome.exe') else {}
     if os.name=='nt' and not opts:
@@ -11,7 +48,7 @@ with sync_playwright() as p:
     errors=[]
     page.on('pageerror',lambda e: (errors.append(str(e)),print(str(e),flush=True) if len(errors)<3 else None))
     page.on('console',lambda m: print(m.type,m.text[:500],flush=True))
-    page.goto(Path('dist/index.html').resolve().as_uri())
+    page.goto(Path(sys.argv[1] if len(sys.argv) > 1 else 'dist/index.html').resolve().as_uri())
     page.wait_for_load_state('networkidle')
     def snap(name):
         page.screenshot(path='tests/'+name+'.png')
@@ -47,17 +84,15 @@ with sync_playwright() as p:
     page.click('#controls')
     page.get_by_text('Got it').click()
     page.set_viewport_size({'width':1080,'height':608})
-    page.add_init_script("""const raf = window.requestAnimationFrame.bind(window);
-        window.requestAnimationFrame = f=>raf(now=>f(now*12));""")
+    lap_time = prepare_lap(page)
     page.reload()
     page.wait_for_load_state('networkidle')
     page.click('#start')
     page.wait_for_selector('#hud:visible')
-    page.keyboard.down('w')
     page.wait_for_selector('#panel[open]',timeout=150000)
-    page.keyboard.up('w')
     assert page.get_by_text('Race again').is_visible()
-    assert 'Finished P0' not in page.inner_text('#panel')
+    result = page.inner_text('#panel')
+    assert 'Retired' not in result and 'Finished P0' not in result, result
     assert page.locator('#panel .you').count()==1
     snap('finish')
     assert page.locator('#panel').evaluate('(el)=>el.scrollHeight <= el.clientHeight')
@@ -67,7 +102,9 @@ with sync_playwright() as p:
     page.click('#endReplay')
     page.get_by_text('Main menu').click()
     record=page.inner_text('#record')
-    assert record!='--:--.---'
+    minutes, seconds = record.split(':')
+    actual = int(minutes) * 60 + float(seconds)
+    assert abs(actual - lap_time) < 0.01, (actual, lap_time)
     page.reload()
     page.wait_for_load_state('networkidle')
     assert page.inner_text('#record')==record

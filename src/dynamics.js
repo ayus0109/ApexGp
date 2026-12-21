@@ -2,6 +2,7 @@ import { setup } from './setup.js'
 import { fit, patch } from './tyres.js'
 import { power } from './power.js'
 import { clamp, damp } from './circuit.js'
+import { aiTurnRate } from './ai.js'
 // SI units. The circuit tangent is the reference frame. Positive angles and
 // velocity point right. Distances from the centre of mass sum to the wheelbase.
 const front = 1.84,
@@ -24,6 +25,7 @@ export function initialDynamics(options = {}, wet = false) {
     limiter: false,
     sideslip: 0,
     yawRate: 0,
+    keyLock: 0,
     wheelAngle: 0,
     accel: 0,
     lateral: 0,
@@ -56,15 +58,32 @@ export function surfaceAt(x) {
     grass: clamp((edge - 8.42) / 0.74, 0, 1),
   }
 }
-export function drive(car, input, assist, dt, road, tow, wet = false) {
-  const { gas, brake, left, right, boost } = input
+export function drive(
+  car,
+  input,
+  assist,
+  dt,
+  road,
+  tow,
+  wet = false,
+  computer = false,
+) {
+  const { gas, brake, left, right } = input
   const direction = car.gear < 0 ? -1 : 1
   const v = Math.abs(car.v),
     s = car.setup
   const water = Number(wet)
   car.mass = 798 + car.fuel - (car.lightness || 0)
-  const control = Number(!!right) - Number(!!left) || (input.axis ?? 0)
-  car.steer = damp(car.steer, control, control ? 9 : 14, dt)
+  const digital = Number(!!right) - Number(!!left)
+  let control = clamp(input.axis ?? 0, -1, 1)
+  // Ramp each key press independently, so two opposite taps give matched
+  // steering impulses. Analogue sticks already have their own response curve.
+  if (digital) {
+    if (car.keyLock * digital < 0) car.keyLock = 0
+    car.keyLock = digital * Math.min(1, Math.abs(car.keyLock) + dt * 4)
+    control = digital * 0.32 + car.keyLock * 0.68
+  } else car.keyLock = 0
+  car.steer = damp(car.steer, control, computer ? (control ? 9 : 14) : 19, dt)
   car.throttle = damp(
     car.throttle,
     gas && !brake ? Number(gas) : 0,
@@ -86,7 +105,7 @@ export function drive(car, input, assist, dt, road, tow, wet = false) {
   const off = car.grass
   const k = road.bend / clamp(1 - road.bend * car.x, 0.76, 1.24)
   const gear = gearAt(v)
-  const engine = power(car, input, dt, gear)
+  let engine = power(car, input, dt, gear)
   const clearance =
     s.ride + 1000 * (car.heave - Math.abs(car.roll) * 0.28 + car.pitch * 0.38)
   car.bottom = clamp((13 - clearance) / 9, 0, 1)
@@ -114,6 +133,23 @@ export function drive(car, input, assist, dt, road, tow, wet = false) {
     (gravity * rear) / base +
     transfer +
     (aero * frontAero) / (frontAero + rearAero)
+  // Blend the parking-speed bicycle model into dynamic tyre forces. At low
+  // speed, the geometric slip angle is not a loss of rear traction.
+  const dynamic = clamp((v - 6) / 11, 0, 1)
+  // Allow the rear tyres to generate cornering force under power. Blend in
+  // torque reduction as the front wheels turn or the rear starts to slide.
+  if (!computer && s.tc) {
+    const rearGrip = grip * (1 - frontLoad / (gravity + aero))
+    const demand = Math.max(
+      Math.abs(car.steer),
+      car.load,
+      Math.abs(car.sideslip) * 15,
+    )
+    const reserve =
+      rearGrip * Math.sqrt(Math.max(0.18, 0.72 - 0.62 * demand * demand))
+    const cut = clamp(demand * 8, 0, 1) * (s.tc === 2 ? 1 : 0.6)
+    engine -= dynamic * cut * Math.max(0, engine - reserve)
+  }
   const stopping = car.braking * (21.6 + aero) * (s.abs ? 0.98 : 1.21)
   const drag =
     (0.00115 *
@@ -134,18 +170,26 @@ export function drive(car, input, assist, dt, road, tow, wet = false) {
     road.t.y * gravity * direction +
     car.bottom * 0.9 +
     (s.ers === 0 ? 0.45 : 0)
-  // A steering rack follows the requested direction with speed-dependent
-  // lock. Steering assistance increases the share of anticipated corner angle.
-  const target =
-    ((car.bendDamage || 0) + car.steer) * clamp(14 / (v + 14), 0.12, 0.33)
-  const turnRate = k * v * (assist ? 1.04 : 0.43) + (target - car.yaw) * 5.9
+  // Player input commands front wheel angle, never a target lane or heading.
+  // Limit full lock at speed by the usable lateral acceleration (v² / radius).
+  // A small extra slip angle accounts for understeer at high speed.
   const lock = clamp(0.047 + 5.7 / (v + 6), 0.092, 0.315)
-  const command = clamp(
-    Math.atan((base * turnRate) / Math.max(v, 8)) +
-      0.072 * (turnRate - car.yawRate),
-    -lock,
-    lock,
-  )
+  let turnRate, command
+  if (computer) {
+    turnRate = aiTurnRate(car, k)
+    command = clamp(
+      Math.atan((base * turnRate) / Math.max(v, 8)) +
+        0.072 * (turnRate - car.yawRate),
+      -lock,
+      lock,
+    )
+  } else {
+    const request = clamp((car.bendDamage || 0) + car.steer, -1, 1)
+    const maxRate = Math.min((v * Math.tan(lock)) / base, grip / Math.max(1, v))
+    turnRate = request * maxRate
+    const rack = Math.atan((base * grip) / Math.max(1, v * v)) + 0.02
+    command = request * Math.min(lock, rack)
+  }
   car.wheelAngle = damp(car.wheelAngle, command, 23, dt)
   // Longitudinal and lateral tire loads share a friction ellipse. Rear drive
   // and front brake bias are applied separately before the yaw moment.
@@ -203,12 +247,16 @@ export function drive(car, input, assist, dt, road, tow, wet = false) {
   // Tire aligning moment and controlled differential limit runaway rotation.
   const safeRate = clamp(turnRate, -grip / (v + 1), grip / (v + 1))
   const stabilize = clamp((Math.abs(car.sideslip) - 0.025) * 20, 0, 1)
+  // Passive damping keeps rear-drive slip from increasing indefinitely.
+  // Stability assist raises damping without any lane or heading targets.
+  // The AI's steering controller supplies its own damping.
+  const damping = computer ? 5 : assist ? 13 : 6.1
+  const alignment = computer ? 0 : assist ? 55 : 27.5
   const yawAccel =
     (front * fyF - rear * fyR) / 1.88 +
-    (safeRate - car.yawRate) * ((assist ? 5 : 2.1) + stabilize * 13) +
-    car.sideslip * stabilize * 36
-  const dynamic = clamp((v - 6) / 11, 0, 1)
-  const slowRate = (v * Math.tan(car.wheelAngle)) / base
+    (safeRate - car.yawRate) * (damping + stabilize * 13) +
+    car.sideslip * (alignment + stabilize * 36)
+  const slowRate = (direction * v * Math.tan(car.wheelAngle)) / base
   car.yawRate = clamp(
     (car.yawRate + yawAccel * dt) * dynamic + slowRate * (1 - dynamic),
     -1.92,
@@ -222,11 +270,11 @@ export function drive(car, input, assist, dt, road, tow, wet = false) {
   )
   const trajectory = car.yaw + car.sideslip
   car.yaw = clamp(
-    car.yaw + (car.yawRate - k * v * Math.cos(trajectory)) * dt,
+    car.yaw + (car.yawRate - k * car.v * Math.cos(trajectory)) * dt,
     -0.64,
     0.64,
   )
-  car.lateral = dynamic * lateral + (1 - dynamic) * v * slowRate
+  car.lateral = dynamic * lateral + (1 - dynamic) * car.v * slowRate
   car.load = clamp(Math.abs(car.lateral) / grip, 0, 1)
   car.skid = damp(
     car.skid,

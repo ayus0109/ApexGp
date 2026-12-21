@@ -67,8 +67,50 @@ test('no battery regeneration while stationary', () => {
   for (let i = 0; i < 120; i++) drive(car, { brake: true }, true, dt, flat, 0)
   assert.equal(car.charge, 0.3)
 })
-test('steering and side slip settle after turning', () => {
-  const p = run(40, { right: true }, 46)
-  for (let i = 0; i < 200; i++) drive(p, {}, true, dt, flat, 0)
-  assert.ok(Math.abs(p.yaw) < 0.01 && Math.abs(p.sideslip) < 0.01)
+test('releasing the steering rack stops rotation and keeps the new heading', () => {
+  for (const assist of [true, false]) {
+    for (const turn of [{ right: true }, { axis: 0.48 }]) {
+      const p = new Race().player
+      p.v = 40
+      for (let i = 0; i < 12; i++)
+        drive(p, { gas: 1, ...turn }, assist, dt, flat, 0)
+      for (let i = 0; i < 180; i++) drive(p, { gas: 1 }, assist, dt, flat, 0)
+      assert.ok(Math.abs(p.wheelAngle) < 1e-6 && Math.abs(p.yawRate) < 0.002)
+      assert.ok(Math.abs(p.sideslip) < 0.002)
+      assert.ok(p.yaw > 0.02 && p.yaw < 0.14)
+      const heading = p.yaw
+      for (let i = 0; i < 120; i++) drive(p, {}, assist, dt, flat, 0)
+      assert.ok(Math.abs(p.yaw - heading) < 0.001)
+    }
+  }
+})
+test('a bend changes the road reference, never the requested wheel angle', () => {
+  for (const assist of [true, false]) {
+    const p = new Race().player
+    p.v = 35
+    const curve = { ...flat, bend: 0.012 }
+    for (let i = 0; i < 60; i++) drive(p, {}, assist, dt, curve, 0)
+    assert.equal(p.wheelAngle, 0)
+    assert.equal(p.yawRate, 0)
+    assert.ok(p.yaw < -0.18)
+  }
+})
+test('matched opposite taps can straighten the car after a lane change', () => {
+  const p = new Race().player
+  let x = 0
+  for (let i = 0; i < 180; i++) {
+    p.v = 40
+    const input = { right: i < 12, left: i >= 30 && i < 42 }
+    const heading = drive(p, input, true, dt, flat, 0)
+    x += p.v * Math.sin(heading) * dt
+  }
+  assert.ok(x > 0.3)
+  assert.ok(Math.abs(p.yaw) < 0.001)
+})
+test('the same wheel input rotates the car the other way in reverse', () => {
+  const p = new Race({ tune: { manual: 1 } }).player
+  p.gear = -1
+  p.v = -4
+  for (let i = 0; i < 50; i++) drive(p, { right: true }, true, dt, flat, 0)
+  assert.ok(p.wheelAngle > 0 && p.yaw < 0)
 })

@@ -11,6 +11,12 @@ export const teams = [
   'Radian',
   'Skyline',
 ]
+// Only the computer drivers use the line and the road tangent as targets.
+export function aiTurnRate(c, curvature) {
+  const v = Math.abs(c.v)
+  const heading = (c.bendDamage + c.steer) * clamp(14 / (v + 14), 0.12, 0.33)
+  return curvature * v * 1.04 + (heading - c.yaw) * 5.9
+}
 export function ai(r, c) {
   if (!r.qualifying && r.time < 0.12 + 0.012 * c.id) return {}
   const { v, d, x, id, skill } = c

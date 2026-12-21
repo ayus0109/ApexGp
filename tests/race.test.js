@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Race, gap } from '../src/race.js'
-import { length, pace, frame } from '../src/circuit.js'
+import { length, frame } from '../src/circuit.js'
+import { driver } from '../tools/lap-driver.js'
 const dt = 1 / 120
 test('grid and distance wrap', () => {
   const race = new Race()
@@ -9,6 +10,34 @@ test('grid and distance wrap', () => {
   assert.equal(race.cars.length, 20)
   assert.ok(Math.abs(gap({ d: length - 1 }, { d: 1 }) - 2) < 0.001)
   assert.ok(frame(-1).p.distanceTo(frame(length - 1).p) < 0.001)
+})
+test('default and saved assists never steer an offset car back to centre', () => {
+  for (const options of [{}, { assist: true }, { assist: false }]) {
+    for (const x of [-4.8, 4.8]) {
+      const race = new Race(options)
+      const p = race.player
+      race.cars = [p]
+      p.d = -95
+      p.x = x
+      p.v = 30
+      for (let i = 0; i < 180; i++) race.step(dt, { gas: true })
+      assert.ok(p.d > -43)
+      assert.ok(Math.abs(p.x - x) < 1e-6)
+      assert.equal(p.wheelAngle, 0)
+    }
+  }
+})
+test('brake assistance acts independently from steering and stability', () => {
+  for (const brakeAssist of [0, 1]) {
+    const race = new Race({ assist: false, tune: { brakeAssist } })
+    const p = race.player
+    race.cars = [p]
+    p.d = 230
+    p.v = 72
+    race.step(dt, { right: true })
+    assert.equal(p.braking > 0, !!brakeAssist)
+    assert.ok(p.wheelAngle > 0)
+  }
 })
 test('steer, brake, boost and recover', () => {
   const race = new Race(),
@@ -46,6 +75,18 @@ test('barriers bound lateral motion', () => {
     assert.ok(Math.abs(race.player.x) <= 10.65)
   }
 })
+test('keyboard and analogue inputs can complete clean laps at 10 Hz', () => {
+  for (const digital of [true, false]) {
+    const race = new Race({ laps: 1, weather: digital ? 0 : 1 })
+    const p = race.player
+    race.cars = [p]
+    while (!p.finished && race.time < 150) {
+      const input = driver(race, digital)
+      for (let i = 0; i < 12; i++) race.step(dt, input)
+    }
+    assert.ok(p.finished && !p.invalid && !p.hitPoint)
+  }
+})
 for (const [difficulty, laps, weather = 0] of [
   [1, 3, 1],
   [2, 1, 2],
@@ -64,14 +105,8 @@ for (const [difficulty, laps, weather = 0] of [
       })
       const p = race.player
       while (race.time < laps * 165 && !race.cars.every((c) => c.finished)) {
-        const v = pace(p.d, 31, race.wet),
-          x = p.x + p.yaw * p.v * 0.18 - frame(p.d).bend * p.v * p.v * 0.012
-        race.step(dt, {
-          gas: p.v < v + 2,
-          brake: p.v > v + 2,
-          left: x > 1,
-          right: x < -1,
-        })
+        const input = driver(race, true)
+        for (let i = 0; i < 12; i++) race.step(dt, input)
       }
       for (const c of race.cars) {
         assert.ok(

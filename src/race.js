@@ -9,7 +9,7 @@ import {
 } from './rules.js'
 import { pitStep } from './pits.js'
 import { zones, wing } from './power.js'
-import { frame, length, wrap, pace, clamp, damp } from './circuit.js'
+import { frame, length, wrap, pace, clamp } from './circuit.js'
 
 export const roster = [
   ['L. Moretti', 0x1468ee],
@@ -186,32 +186,11 @@ export class Race {
             (1 - dist / 52) * clamp(1 - Math.abs(x - other.x) / 2.3, 0, 1),
           )
       }
-      let command = car === p && !p.finished ? input : ai(this, car)
-      if (
-        car === p &&
-        o.assist &&
-        !car.pit &&
-        !input.left &&
-        !input.right &&
-        !input.axis &&
-        v > 0
-      ) {
-        const steering = clamp(
-          (clamp(road.bend * 112, -2, 2) -
-            x -
-            (car.yaw + car.sideslip) * v * 0.25) *
-            0.18,
-          -0.77,
-          0.77,
-        )
-        const brake = car.setup.brakeAssist
-          ? clamp((v - pace(d + 10, 28, this.wet)) * 0.3, 0, 1)
-          : 0
-        command = {
-          ...command,
-          axis: steering,
-          brake: Math.max(+input.brake || 0, brake),
-        }
+      const computer = car !== p
+      let command = computer ? ai(this, car) : input
+      if (!computer && car.setup.brakeAssist && !car.pit && v > 0) {
+        const brake = clamp((v - pace(d + 10, 28, this.wet)) * 0.3, 0, 1)
+        if (brake > (input.brake || 0)) command = { ...input, brake }
       }
       const cap = this.qualifying ? Infinity : speedCap(this, car)
       if (v > cap) command = { ...command, gas: false, brake: 0.6 }
@@ -229,11 +208,12 @@ export class Race {
       trajectory = drive(
         car,
         command,
-        car !== p || o.assist,
+        computer || o.assist,
         dt,
         road,
         tow,
         water,
+        computer,
       )
       limitCheck(this, car)
       suspension(car, dt)

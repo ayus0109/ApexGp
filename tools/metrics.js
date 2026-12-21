@@ -1,6 +1,6 @@
 import { Race } from '../src/race.js'
 import { drive, suspension } from '../src/dynamics.js'
-import { pace, frame } from '../src/circuit.js'
+import { driver } from './lap-driver.js'
 const dt = 1 / 120
 for (const wet of [false, true]) {
   const r = new Race({ weather: +wet }),
@@ -31,13 +31,7 @@ for (const compound of process.argv.slice(2).map(Number)) {
   r.cars = [p]
   let off = 0
   while (r.time < 390 && p.times.length < 3) {
-    const v = pace(p.d + 10, r.wet ? 18 : 19, r.wet),
-      x = p.x + p.yaw * p.v * 0.23
-    r.step(dt, {
-      gas: p.v < v,
-      brake: p.v > v + 0.6,
-      axis: Math.max(-1, Math.min(1, -x * 0.19)),
-    })
+    r.step(dt, driver(r))
     if (Math.abs(p.x) > 7.5) off += dt
   }
   console.log(
