@@ -32,7 +32,7 @@ A 60 Hz display has a 16.67 ms frame budget. A median close to that budget can s
 
 ## Results on this computer
 
-The steering and Blender aero update passed 40 Node tests. Chrome reported Intel UHD Graphics through ANGLE Direct3D 11. Each benchmark ended at 870 × 489 internal pixels in a 1280 × 720 window, with no WebGL error or external HTTP request. Ultra did not sustain 60 fps on this GPU.
+The steering and Blender aero update was benchmarked on commit `b987b93`, before the follow-up adjustment to AI braking for slow traffic. Chrome reported Intel UHD Graphics through ANGLE Direct3D 11. Each benchmark ended at 870 × 489 internal pixels in a 1280 × 720 window, with no WebGL error or external HTTP request. Ultra did not sustain 60 fps on this GPU.
 
 | Ultra, 20 cars, onboard | Mean FPS | Median | 95th percentile |
 | --- | ---: | ---: | ---: |

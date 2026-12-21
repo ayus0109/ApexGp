@@ -53,13 +53,17 @@ export function ai(r, c) {
   for (const o of r.cars) {
     if (r.qualifying) break
     if (o.inactive || o === c || o.finished || o.dnf || o.pit) continue
-    const ds = o.d - d
-    if (ds < -length + 24 && ds > -length - 3) {
-      aim = x > 0 ? 5 : -5
-      target *= 0.84
-      continue
+    // Compare physical gaps even when lapping traffic. A fixed 43 m lookout
+    // leaves less than a second to react to a stopped car on a straight.
+    const distance = o.d - d
+    const ds = distance - Math.round(distance / length) * length
+    if (ds < -22 || ds > 230) continue
+    if (ds > 0 && v - o.v > 14 && Math.abs(o.x - x) < 2.45) {
+      const clear = Math.max(0, ds - 6 - 0.14 * v)
+      const safeClosingSpeed = Math.sqrt(2 * (r.wet ? 10 : 16) * clear)
+      target = Math.min(target, Math.max(0, o.v) + safeClosingSpeed)
     }
-    if (ds < -22 || ds > 43) continue
+    if (ds > 43) continue
     const side = x > o.x ? 1 : -1
     if (Math.abs(ds) < 7 && Math.abs(x - o.x) < 2.65) aim = o.x + side * 2.78
     if (ds > 0 && Math.abs(o.x - x) < 2.45) {

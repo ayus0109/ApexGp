@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Race, gap } from '../src/race.js'
+import { ai } from '../src/ai.js'
 import { length, frame } from '../src/circuit.js'
 import { driver } from '../tools/lap-driver.js'
 const dt = 1 / 120
@@ -50,6 +51,26 @@ test('steer, brake, boost and recover', () => {
   assert.equal(p.v, 0)
   assert.ok(p.charge > charge)
 })
+test('AI brakes early for slow traffic on the same or a different lap', () => {
+  for (const extra of [0, length, -length]) {
+    const r = new Race()
+    r.time = 10
+    const c = r.cars[0]
+    r.cars = [c, r.player]
+    Object.assign(c, {
+      d: length,
+      v: 76,
+      x: 0,
+      target: 85,
+      nextPlan: 11,
+      apex: 0,
+    })
+    Object.assign(r.player, { d: length + extra + 80, v: 5, x: 0 })
+    assert.ok(ai(r, c).brake > 0.5)
+    r.player.x = 4
+    assert.equal(ai(r, c).brake, 0)
+  }
+})
 test('contact reduces closing speed and resolves overlap', () => {
   const race = new Race(),
     p = race.player
@@ -86,6 +107,26 @@ test('keyboard and analogue inputs can complete clean laps at 10 Hz', () => {
     }
     assert.ok(p.finished && !p.invalid && !p.hitPoint)
   }
+})
+test('a retired driver stays behind the finishers after a heavy impact', () => {
+  const r = new Race({ laps: 1 })
+  const p = r.player
+  const other = r.cars[5]
+  r.cars = [p, other]
+  r.time = 5 // Beyond the start-line grace period.
+  p.d = other.d - 5.3
+  p.v = 60
+  r.step(dt, { gas: true })
+  assert.ok(p.dnf && p.hitPoint)
+  other.finished = 95
+  other.penalty = 5
+  assert.deepEqual(
+    r.order().map((c) => c.id),
+    [other.id, p.id],
+  )
+  const position = p.d
+  r.step(dt, { gas: true })
+  assert.equal(p.d, position)
 })
 for (const [difficulty, laps, weather = 0] of [
   [1, 3, 1],
