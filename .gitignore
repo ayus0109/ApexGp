@@ -1,4 +1,28 @@
+# Dependencies and development caches
 node_modules/
+.vite/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Generated diagnostics
 *.log
 tests/*.png
-__pycache__/
+coverage/
+playwright-report/
+test-results/
+
+# Local deployment settings
+.vercel/
+.env
+.env.*
+!.env.example
+
+# Blender backups and OS metadata
+*.blend[0-9]*
+.DS_Store
+Thumbs.db
+
+# dist/index.html ships as the offline game
+/dist/*
+!/dist/index.html
