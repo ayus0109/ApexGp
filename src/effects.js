@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { random, flat, painted } from './materials.js'
 import { frame } from './circuit.js'
+import { gap } from './race.js'
 
 // Fixed-size pools. Dust hangs in world space and sparks lose speed in flight.
 export function effects(scene) {
@@ -37,7 +38,7 @@ export function effects(scene) {
     ctx.fillRect(0, 0, 64, 64)
   })
   const dust = new T.InstancedMesh(
-    new T.PlaneGeometry(),
+    new T.CircleGeometry(.51,16),
     flat(0xffffff, {
       map: dustMap,
       depthWrite: false,
@@ -47,6 +48,9 @@ export function effects(scene) {
     limit,
   )
   dust.frustumCulled = false
+  dust.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  dust.setColorAt(0,new T.Color())
+  dust.instanceColor.setUsage(T.DynamicDrawUsage)
   scene.add(dust)
   const obj = new T.Object3D(),
     tint = new T.Color()
@@ -65,7 +69,7 @@ export function effects(scene) {
   marks.frustumCulled = false
   scene.add(marks)
   let cursor = 0,
-    mark = 0,
+    mark = 0,hasMarks=false,
     prior = null
   const last = []
   function layRubber(id, side, pos, axis) {
@@ -83,6 +87,7 @@ export function effects(scene) {
         )
       }
       mark = (mark + 1) % 650
+      hasMarks=true
       markPos.needsUpdate = true
     }
     last[key] = pos
@@ -91,6 +96,8 @@ export function effects(scene) {
     if (race !== prior) {
       for (const a of particles) a.life = 0
       last.length = 0
+      mark=0
+      hasMarks=false
       markPos.array.fill(0)
       markPos.needsUpdate = true
       prior = race
@@ -102,7 +109,8 @@ export function effects(scene) {
       if (
         car.inactive ||
         v < 9 ||
-        Math.abs(d - race.player.d) > 100 ||
+        Math.abs(gap(race.player,car)) > 100 ||
+        car.dnf ||
         car.finished
       )
         continue
@@ -210,7 +218,14 @@ export function effects(scene) {
       }
     }
     dust.count = j
+    dust.visible=!!j
+    sparks.visible=!!i
+    marks.visible = hasMarks
     if (j) {
+      dust.instanceMatrix.clearUpdateRanges()
+      dust.instanceColor.clearUpdateRanges()
+      dust.instanceMatrix.addUpdateRange(0,j*16)
+      dust.instanceColor.addUpdateRange(0,j*3)
       dust.instanceMatrix.needsUpdate = true
       dust.instanceColor.needsUpdate = true
     }

@@ -117,6 +117,8 @@ export class Recorder {
           c.stop,
           c.stopTotal,
           c.tyres[0].compound,
+          c.hitPoint,c.damagedSide,c.rearDamage,c.impactSide,c.bendDamage,
+          c.tyres.reduce((mask,t,i)=>mask | (+t.puncture<<i),0),
         ]),
       })
     const { cars, player, options, trace, record, ...state } = r
@@ -183,7 +185,16 @@ export class Recorder {
       'stopTotal',
     ]
     r.cars.forEach((c, j) => {
-      for (const w of c.tyres) w.compound = b.poses[j][15]
+      const sample=b.poses[j][16]?.time <= t?b.poses[j]:a.poses[j]
+      c.hitPoint=sample[16]
+      c.damagedSide=sample[17]
+      c.rearDamage=sample[18]
+      c.impactSide=sample[19]
+      c.bendDamage=sample[20]
+      for (const [i,w] of c.tyres.entries()) {
+        w.compound = sample[15]
+        w.puncture=!!(sample[21]&(1<<i))
+      }
       keys.forEach((key, k) => {
         const v = a.poses[j][k]
         c[key] =

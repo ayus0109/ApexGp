@@ -1,4 +1,6 @@
 import { trackside } from './trackside.js'
+import { crashFX } from './impact.js'
+import { contactLighting } from './contact.js'
 import * as T from 'three'
 import { length, frame, damp, clamp } from './circuit.js'
 import { gap } from './race.js'
@@ -88,7 +90,8 @@ export async function world(canvas, cars) {
     model.group.traverse((part) => {
       if (part.isGroup) part.renderOrder = c.name === 'You' ? -3 : -1
     })
-    for (const flap of model.chassis.front) flap.matrixAutoUpdate = true
+    for (const flap of [...model.chassis.front,model.chassis.flap]) flap.matrixAutoUpdate = true
+    model.group.userData.vehicle=true
     scene.add(model.group)
     return model
   })
@@ -107,6 +110,8 @@ export async function world(canvas, cars) {
   const updateCockpit = await cockpit(hero)
   const reflectWater = puddles(renderer, scene, update.surface, hero.group)
   const updateControl = trackside(scene)
+  const debris = crashFX(scene,models)
+  const contacts=contactLighting(scene,models)
   const line = racingLine(scene)
   const updateEffects = effects(scene)
   const reflect = mirrors(renderer, scene, models, hero)
@@ -146,26 +151,27 @@ export async function world(canvas, cars) {
     const sky = race.options.night ? 2 : race.options.weather
     if (sky !== reflectionWeather) captureWeather(sky)
     const p = race.player
+    const backwards = Math.cos(p.yaw)<0
 
     const onboard = mode === 1 || mode === 3 || mode === 4
     const far = mode === 2
     const distances = race.cars
       .filter((c) => c !== p && !c.dnf && !c.inactive)
-      .map((c) => gap(p, c))
+      .map((c) => gap(p, c)*(backwards?-1:1))
       .filter((d) => d > -4)
       .sort((a, b) => Math.abs(a) - Math.abs(b))
     const limit = Math.min(
       quality === 0 ? 11 : quality === 2 ? 26 : 18,
-      Math.abs(distances[quality === 0 ? 0 : scale < 0.88 ? 1 : 3] ?? 30) +
+      Math.abs(distances[quality === 0 ? 0 : quality!==2 && scale < 0.88 ? 1 : 3] ?? 30) +
         0.01,
     )
     for (const c of race.cars) {
       const { group, wheels, chassis, illuminate } = models[c.id]
-      const delta = gap(p, c)
+      const delta = gap(p, c)*(backwards?-1:1)
       group.visible =
         (!race.qualifying || c === p) &&
         !c.inactive &&
-        (!c.dnf || c === p) &&
+        (!c.dnf || c === p || race.time-(c.hitPoint?.time??-10)<4) &&
         delta >= (mode === 6 ? -310 : onboard ? -135 : -12) &&
         delta < (mode === 6 ? 12 : 320) &&
         (!c.finished || c === p || c.d < race.options.laps * length + 450)
@@ -176,30 +182,35 @@ export async function world(canvas, cars) {
         group.position.y +=
           0.08 +
           (c.stop ? 0.105 * Math.sin((Math.PI * c.stop) / c.stopTotal) : 0)
-      group.rotation.set(Math.asin(t.y), -angle - c.yaw, 0, 'YXZ')
+      group.rotation.set(Math.asin(t.y)*Math.cos(c.yaw), -angle - c.yaw, -Math.asin(t.y)*Math.sin(c.yaw), 'YXZ')
       const detail =
         c === p ||
         (Math.abs(delta) < limit && delta > -4) ||
         (mode === 7 && Math.abs(c.d - (Math.floor(p.d / 95) * 95 + 79)) < 55)
       models[c.id].far.visible = !detail
-
-      for (const part of models[c.id].near) part.visible = detail
-      if (!detail) continue
-      fitTyres(models[c.id], c.tyres[0].compound)
-      chassis.flap.rotation.x = c.drs ? 1.02 : 0
-      chassis.helmet.visible = !(c === p && mode === 4)
-      chassis.position.y = c.heave
-      for (const [j, flap] of chassis.front.entries()) {
-        flap.visible = !(
-          c.wingDamage > 0.68 && j === (c.impactSide > 0 ? 1 : 0)
-        )
-        flap.rotation.x = -0.000002 * c.v * c.v - 0.08 * c.wingDamage
-      }
-      chassis.rotation.set(c.pitch, 0, c.roll - bank * 0.55)
       const flash =
         (race.wet && (race.time + c.id * 0.119) % 0.32 < 0.17) ||
         c.braking > 0.35 ||
         (c.boost && race.time % 0.28 < 0.12)
+      models[c.id].flash=flash
+
+      for (const part of models[c.id].near) part.visible = detail
+      if (!detail) continue
+      fitTyres(models[c.id], c.tyres[0].compound)
+      chassis.flap.rotation.x = (c.drs ? 1.02 : 0) - c.rearDamage*.45
+      chassis.flap.rotation.z = c.rearDamage*(c.impactSide||1)*.17
+      chassis.flap.visible = c.rearDamage < .93
+      chassis.helmet.visible = !(c === p && mode === 4)
+      chassis.position.y = c.heave
+      for (const [j, flap] of chassis.front.entries()) {
+        flap.visible = !(
+          c.wingDamage >= 0.68 && j === (c.damagedSide > 0 ? 1 : 0)
+        )
+        const affected=j===(c.damagedSide>0?1:0)
+        flap.rotation.x = -0.000002 * c.v * c.v - (affected?.24:.025) * c.wingDamage
+        flap.rotation.z = (affected ? (j?1:-1)*.15 : 0) * c.wingDamage
+      }
+      chassis.rotation.set(c.pitch, 0, c.roll - bank * 0.55)
       illuminate(flash ? (race.wet ? 18 : 6.7) : 1.4)
       for (const [i, wheel] of wheels.entries()) {
         wheel.visible = !(
@@ -219,7 +230,7 @@ export async function world(canvas, cars) {
           )
         }
         wheel.rotation.order = 'YXZ'
-        if (!c.tyres[i].lock) wheel.rotation.x = -c.travel / 0.365
+        if (!c.tyres[i].lock) wheel.rotation.x = -c.travel / (flat?.303:.365)
         const edge = Math.abs(
           c.x + wheel.position.x - wheel.position.z * Math.sin(c.yaw),
         )
@@ -229,7 +240,7 @@ export async function world(canvas, cars) {
         if (i < 2) {
           const upright = wheel.upright
           upright.position.copy(wheel.position)
-          upright.rotation.y = wheel.rotation.y = -c.wheelAngle
+          upright.rotation.y = wheel.rotation.y = -c.wheelAngle - (i===(c.damagedSide>0?1:0)?c.bendDamage*1.9:0)
         }
       }
     }
@@ -326,11 +337,20 @@ export async function world(canvas, cars) {
     updateCockpit(race, onboard)
     updateEffects(race, camera, dt)
     updateControl(race)
+    debris(race,camera)
     line(race)
     // Reuse one world transform update across all three cameras.
     scene.matrixWorldAutoUpdate = false
-    for (const o of scene.children) if (o.visible) o.updateMatrixWorld()
+    for(const o of scene.children) {
+      if(!o.visible)continue
+      if(o.userData.vehicle) {
+        // Three's normal recursive update also visits the inactive LOD tree.
+        o.updateWorldMatrix(false,false)
+        for(const part of o.children) if(part.visible) part.updateWorldMatrix(false,true)
+      }else o.updateMatrixWorld()
+    }
     // Stagger the two secondary scene draws. Keep off-screen cars on the cheap model.
+    contacts(race,camera)
     if (!race.wet || !onboard || count % 2 === 0 || !dt)
       reflectWater(race, camera, mode, quality)
     if (count % 2 === 1 || !dt) reflect(race, onboard)
@@ -347,7 +367,7 @@ export async function world(canvas, cars) {
     )
     if (dt > 0) {
       frameTime = damp(frameTime, Math.min(dt, 0.05), 4, dt)
-      if (++count % 36 === 0) {
+      if (++count % 36 === 0 && quality!==2) {
         const next = clamp(
           scale +
             (frameTime > 0.0195
@@ -355,7 +375,7 @@ export async function world(canvas, cars) {
               : frameTime < 0.01672 && count % 144 === 0
                 ? 0.04
                 : 0),
-          quality === 2 ? 0.68 : 0.6,
+          0.6,
           quality === 0 ? 0.8 : 1,
         )
         if (next !== scale) {

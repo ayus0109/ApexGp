@@ -249,7 +249,7 @@ export function pavement() {
         .replace(
           '#include <opaque_fragment>',
           `
-   if(wet>.5 && reflected.w>0.){
+   if(wet>.5 && reflected.w>0. && reflected.w<98.){
      vec2 uvWater=reflected.xy/reflected.w*.5+.5;
      float waterDepth=smoothstep(-.15,.16,stain+noise.y*.2-.13*polish);
      float rough=.26+.74*(1.-waterDepth);
@@ -260,7 +260,8 @@ export function pavement() {
        vec2 stepY=vec2(.0012,.009)*float(i)*rough;
        reflectedLight+=.145*(texture2D(reflectionMap,uvWater+stepY).rgb+texture2D(reflectionMap,uvWater-stepY).rgb);
      }
-     float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+     float grazing=max(0.,1.-abs(dot(normal,normalize(vViewPosition))));
+     float fresnel=grazing*grazing*grazing;
      float mixAmount=(.16+waterDepth*.23+fresnel*.32)*(1.-smoothstep(30.,98.,reflected.w));
      outgoingLight=mix(outgoingLight*(1.-.36*moisture),reflectedLight,mixAmount*moisture);
    }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { loadRacer } from './racer.js'
 import asset from './aero.bin?url&inline'
 import { add, paint } from './materials.js'
 
@@ -6,7 +7,10 @@ import { add, paint } from './materials.js'
 // indices shared across the field. Only the colour attribute varies by team.
 const material = paint(0xffffff, 0.32, 0.4, { vertexColors: true })
 export async function loadAero() {
-  const bytes = await (await fetch(asset)).arrayBuffer()
+  const [bytes] = await Promise.all([
+    fetch(asset).then((r) => r.arrayBuffer()),
+    loadRacer(),
+  ])
   const data = new DataView(bytes)
   if (data.getUint32(0) !== 0x41475031) throw Error('Unknown aero mesh version')
   let offset = 4
@@ -58,7 +62,7 @@ export async function loadAero() {
     }
   })
   return (model, team) => {
-    // Install after the static car batching pass to preserve vertex colours.
+    // Keep the two front wings articulated for flex, impact damage and loss.
     add(model.chassis, parts[0](team), material)
     for (const [i, wing] of model.chassis.front.entries()) {
       add(wing, parts[i + 1](team), material)

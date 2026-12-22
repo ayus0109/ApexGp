@@ -5,7 +5,26 @@ const vertexShader = `
  varying vec2 st;
  void main(){st=uv;gl_Position=vec4(position.xy,0.,1.);}
 `
+// The five visibility taps are identical for every pixel of the image.
+const compositeVertex = `
+ varying vec2 st;
+ varying float clear;
+ uniform sampler2D depthTex;
+ uniform vec2 lightUV;
+ uniform float wet;
+ void main(){
+   st=uv;
+   clear=0.;
+   if(wet<.5 && lightUV.x>0. && lightUV.x<1. && lightUV.y>0. && lightUV.y<1.){
+     for(int i=0;i<5;i++){
+       float z=textureLod(depthTex,lightUV+vec2(float(i)-2.,0.)*.004,0.).r;
+       clear+=.2*smoothstep(180.,700.,.065/(1.-.99996905*z));
+     }
+   }
+   gl_Position=vec4(position.xy,0.,1.);
+ }`
 const finalPass = `
+varying float clear;
 varying vec2 st;
 uniform sampler2D colorTex,depthTex,glowTex;
 uniform vec2 pixel,lightUV,focus;
@@ -74,12 +93,7 @@ void main(){
  if(detail>.5)col*=ao(z,rnd);
  vec2 flare=(st-lightUV)*vec2(aspect,1.);
  float radius=length(flare);
- if(wet<.5 && lightUV.x>0. && lightUV.x<1. && lightUV.y>0. && lightUV.y<1.){
-  float clear=0.;
-  for(int i=0;i<5;i++){
-   float d=distanceAt(lightUV+vec2(float(i)-2.,0.)*.004);
-   clear+=.2*smoothstep(180.,700.,d);
-  }
+ if(clear>0.){
   vec2 src=(lightUV-.5);
   float veil=.114*exp(-radius*4.)+.026*exp(-radius*1.5);
   float flareLine=exp(-abs(flare.y)*235.)*exp(-abs(flare.x)*4.);
@@ -153,6 +167,7 @@ export function optics(renderer) {
       depthWrite: false,
     })
   const composite = shader(finalPass)
+  composite.vertexShader = compositeVertex
   const soften = shader(`
  varying vec2 st;
  uniform sampler2D inputMap;
@@ -196,7 +211,7 @@ export function optics(renderer) {
       0.5 - 0.15 * p.steer,
       0.39 + 0.5 * camera.rotation.x,
     )
-    uniforms.speed.value = enableBlur ? p.v / 89 : 0
+    uniforms.speed.value = enableBlur ? Math.abs(p.v) / 89 : 0
     uniforms.detail.value = quality
     uniforms.wet.value = wet ? 1 : 0
     uniforms.air.value = p.v / 90

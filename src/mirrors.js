@@ -44,7 +44,7 @@ export function mirrors(renderer, scene, models, hero) {
     )
     const shown = models.map((m) => m.group.visible)
     for (const c of race.cars) {
-      const distance = gap(race.player, c)
+      const distance = gap(race.player, c)*(Math.cos(race.player.yaw)<0?-1:1)
       models[c.id].group.visible =
         !race.qualifying &&
         !c.inactive &&

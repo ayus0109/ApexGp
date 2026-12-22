@@ -22,7 +22,7 @@ export function zones() {
 export function wing(c, race, before, brake) {
   const d = wrap(c.d)
   let active = false
-  const eligible = c.times.length > 0 && !race.wet && !race.flag && !c.pit
+  const eligible = c.times.length > 0 && !race.wet && !race.flag && !c.pit && Math.cos(c.yaw) > 0 && c.gear >= 0 && c.rearDamage < .45
   for (const [detect, start, end] of race.zones) {
     if (wrap(before) < detect && d >= detect && d - detect < 3) {
       c.detected =
@@ -51,7 +51,7 @@ export function wing(c, race, before, brake) {
 export function power(c, input, dt, auto) {
   const speed = Math.abs(c.v),
     s = c.setup
-  if (!s.manual) {
+  if (!s.manual && c.gear !== -1) {
     if (auto < c.gear && speed > tops[auto] - 3 && auto > 0) auto = c.gear
     if (auto !== c.gear && c.gear > 0) c.shift = 0.052
     c.gear = auto || +!!input.gas

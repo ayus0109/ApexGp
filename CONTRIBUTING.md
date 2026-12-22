@@ -53,14 +53,25 @@ Use `node tools/metrics.js 1 2 3 4 5` for straight-line acceleration and solo la
 | --- | --- | --- | --- |
 | Wheel and gloves | [ApexWheel.blend](models/ApexWheel.blend) | [wheel.py](tools/wheel.py) | `src/wheel.bin` |
 | Exterior aero | [ApexAero.blend](models/ApexAero.blend) | [bodywork.py](tools/bodywork.py) | `src/aero.bin` |
+| Full race car | [Racer.blend](models/Racer.blend) | [car.py](tools/car.py) | `src/racer.bin` |
+| All circuit surfaces | [Courses.blend](models/Courses.blend) | [courses.py](tools/courses.py) | `src/circuits/venues.bin` |
 
-Running a generator can overwrite the editable scene and the compact mesh consumed by the game. Save any manual edits elsewhere first. To regenerate the steering wheel, run these commands from the repository root with Blender on your path.
+Keep the generator, editable scene and runtime mesh together. Back up manual edits before regenerating. With Blender and Node.js on your path, run the following from the repository root. The car reuses the aero generator and steering wheel pack. Courses sample the same paths as the simulation.
 
 ```sh
-blender --background --factory-startup --python tools/wheel.py
+blender --background --factory-startup -t 2 --python tools/wheel.py
+blender --background --factory-startup -t 2 --python tools/bodywork.py
+blender --background --factory-startup -t 2 --python tools/car.py
+blender --background --factory-startup -t 2 --python tools/courses.py
+npm test
 npm run build
 ```
 
-For the exterior, run `blender --background --factory-startup --python tools/bodywork.py` and rebuild. The generator writes the monocoque details, independent front wing halves and wheel uprights as five indexed meshes. [The loader](src/bodywork.js) assigns team colours and attaches the uprights to steering pivots so they move with suspension travel and stay upright as the tyres spin.
+### Blender Bridge
 
-Include the generator, editable scene and runtime mesh together when changing a model. Check the result in cockpit and chase views at both steering extremes.
+Use a fresh Bridge command for each scene. Declare outputs named `scene` and `mesh` with the matching filenames above. Pass input data in the command and run the following steps in the same Python namespace.
+
+- **Car** - Run `tools/bodywork.py`, set `steering_data` to the bytes of `src/wheel.bin`, then run `tools/car.py` and call `export_car(bb_output_path("scene"), bb_output_path("mesh"))`.
+- **Circuits** - Run `node tools/course-samples.js` locally. Assign its parsed JSON to `courses` before running `tools/courses.py` and calling `export_courses(bb_output_path("scene"), bb_output_path("mesh"))`.
+
+Copy the outputs to the paths in the table. Run the tests and build, then check cockpit and chase views at both steering extremes.

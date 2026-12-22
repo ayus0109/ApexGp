@@ -62,7 +62,10 @@ export function pitStep(r, c, dt, command) {
       c.tyres = fit(c.nextTyre)
       c.serviced = true
       c.stops++
-      if (c.repair) c.wingDamage = 0
+      if (c.repair) {
+        c.wingDamage = 0
+        c.damagedSide = 0
+      }
       c.repair = false
       signal(r, c, 'Go, go, go')
     }

@@ -25,6 +25,7 @@ export function initialDynamics(options = {}, wet = false) {
     limiter: false,
     sideslip: 0,
     yawRate: 0,
+    reverseHold: 0,
     keyLock: 0,
     wheelAngle: 0,
     accel: 0,
@@ -80,7 +81,7 @@ export function drive(
   // steering impulses. Analogue sticks already have their own response curve.
   if (digital) {
     if (car.keyLock * digital < 0) car.keyLock = 0
-    car.keyLock = digital * Math.min(1, Math.abs(car.keyLock) + dt * 4)
+    car.keyLock = digital * Math.min(1, Math.abs(car.keyLock) + dt * .04 * s.keyRate)
     control = digital * 0.32 + car.keyLock * 0.68
   } else car.keyLock = 0
   car.steer = damp(car.steer, control, computer ? (control ? 9 : 14) : 19, dt)
@@ -116,7 +117,7 @@ export function drive(
   const frontAero =
     (0.43 + 0.0026 * (s.frontWing - 25) - 0.72 * car.pitch) *
     (1 - (car.wingDamage || 0) * 0.45)
-  const rearAero = 0.57 + 0.0029 * (s.rearWing - 25) + (car.drs ? -0.14 : 0)
+  const rearAero = (0.57 + 0.0029 * (s.rearWing - 25) + (car.drs ? -0.14 : 0)) * (1-.38*(car.rearDamage||0))
   const aero = (car.aero =
     ((0.0057 *
       v *
@@ -173,7 +174,9 @@ export function drive(
   // Player input commands front wheel angle, never a target lane or heading.
   // Limit full lock at speed by the usable lateral acceleration (v² / radius).
   // A small extra slip angle accounts for understeer at high speed.
-  const lock = clamp(0.047 + 5.7 / (v + 6), 0.092, 0.315)
+  // Extra rack travel for manoeuvring within the track width at walking pace.
+  const lock = clamp(0.047 + 5.7 / (v + 6), 0.092,
+    computer ? .315 : .315+.17*clamp((13-v)/7,0,1))
   let turnRate, command
   if (computer) {
     turnRate = aiTurnRate(car, k)
@@ -269,11 +272,10 @@ export function drive(
     0.31,
   )
   const trajectory = car.yaw + car.sideslip
-  car.yaw = clamp(
-    car.yaw + (car.yawRate - k * car.v * Math.cos(trajectory)) * dt,
-    -0.64,
-    0.64,
-  )
+  const heading = car.yaw + (car.yawRate - k * car.v * Math.cos(trajectory)) * dt
+  // The relative angle can turn through a complete circle. Only the AI has
+  // a road-following controller. Keep human headings continuous for replays.
+  car.yaw = computer ? clamp(heading,-.64,.64) : heading
   car.lateral = dynamic * lateral + (1 - dynamic) * car.v * slowRate
   car.load = clamp(Math.abs(car.lateral) / grip, 0, 1)
   car.skid = damp(

@@ -157,7 +157,7 @@ export async function cockpit(model) {
     ctx.fillRect(162, 58, 188, 217)
     text(gearLabel(p), 256, 240, 205)
     text('KM/H', 81, 100, 32, '#87eaff')
-    text(Math.round(p.v * 3.6), 81, 175, 70)
+    text(Math.round(Math.abs(p.v) * 3.6), 81, 175, 70)
     text('ERS', 432, 100, 32, '#88ff83')
     text(Math.round(p.charge * 100), 432, 175, 65)
     text(

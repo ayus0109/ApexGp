@@ -13,6 +13,9 @@ export const limits = {
   seat: ['Seat height mm', -50, 70, 0],
   stickDead: ['Stick dead zone %', 0, 25, 9],
   stickCurve: ['Stick response exponent ×100', 100, 220, 145],
+  keyRate: ['Keyboard steering rate %', 35, 175, 100],
+  pedalDead: ['Trigger dead zone %', 0, 20, 0],
+  haptics: ['Controller vibration %', 0, 100, 65],
 }
 export const choices = {
   compound: ['Auto', ...compounds],

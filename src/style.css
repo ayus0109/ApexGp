@@ -695,6 +695,25 @@ kbd {
 #message:empty {
   display: none;
 }
+#frameStats, #damage {
+  position:absolute;
+  color:#f5f8ff;
+  background:#060911e0;
+  white-space:pre-line;
+  font-weight:650;
+  font-size:.8em;
+  font-variant-numeric:tabular-nums;
+  padding:.7em 1em;
+  border-radius:.25em;
+  line-height:1.5;
+}
+#frameStats { left:2.2vw; top:35%; border-left:3px solid #4becbb }
+#damage { right:2.2vw; bottom:29%; border-left:3px solid #ff8326; }
+.rival.approach::after {background:#ffcc26}
+@media (max-width:800px){
+  #frameStats {top:45%;max-width:38vw}
+  #damage {bottom:50%;font-size:.7em}
+}
 .touch {
   display: none;
 }
@@ -717,7 +736,7 @@ kbd {
     border-radius: 12px;
     font-size: 14px;
     font-weight: 700;
-    width: min(15vw, 85px);
+    width: min(14vw, 85px);
     height: clamp(55px, 13vh, 85px);
   }
   .touch button:nth-child(-n + 2) {

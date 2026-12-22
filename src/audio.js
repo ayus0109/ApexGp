@@ -122,7 +122,22 @@ export function beep(hz, duration = 0.12) {
 export function sound(p, gas, wet = false, race) {
   if (!ctx) return
   const t = ctx.currentTime
-  const rolling = p ? Math.min(1, p.v / 30) : 0
+  const rolling = p ? Math.min(1, Math.abs(p.v) / 30) : 0
+  if(p?.hitPoint && p.hitPoint!==lastHit && race.time-p.hitPoint.time<.1){
+    lastHit=p.hitPoint
+    const strength=Math.min(1,p.hitPoint.speed/27)
+    for(const [hz,duration,level,type] of [[108,.47,2.4,'lowpass'],[780,.19,1.2,'bandpass'],[4200,.13,.38,'highpass']]){
+      const filter=ctx.createBiquadFilter(),gain=ctx.createGain(),impact=ctx.createBufferSource()
+      impact.buffer=noise.buffer
+      filter.type=type
+      filter.frequency.value=hz
+      gain.gain.setValueAtTime(level*strength,t)
+      gain.gain.exponentialRampToValueAtTime(.0001,t+duration)
+      impact.connect(filter).connect(gain).connect(master)
+      impact.start(t)
+      impact.stop(t+duration)
+    }
+  }
   rain.volume.setTargetAtTime(p && wet ? 0.025 + rolling * 0.055 : 0, t, 0.12)
   const set = (param, value, tau = 0.05) => param.setTargetAtTime(value, t, tau)
   const pedal = p?.throttle || 0
@@ -201,7 +216,7 @@ export function sound(p, gas, wet = false, race) {
       set(crack.volume, 0, 0.023)
     }
     const pitch =
-      p.v < 0.5
+      Math.abs(p.v) < 0.5
         ? gas
           ? 290
           : 116
@@ -209,7 +224,7 @@ export function sound(p, gas, wet = false, race) {
             gas ? 274 : 130,
             Math.max(p.rev, gear < lastGear ? 0.96 : 0) *
               552 *
-              Math.min(1, p.v / 12),
+              Math.min(1, Math.abs(p.v) / 12),
           ) * (p.shift > 0 ? 0.92 : 1)
     freq.forEach(([o, f]) => o.frequency.setTargetAtTime(f * pitch, t, 0.047))
     if (gear !== lastGear) motor.gain.setValueAtTime(0.035, t)
@@ -229,10 +244,11 @@ export function sound(p, gas, wet = false, race) {
   wind.gain.setTargetAtTime(
     p
       ? Math.abs(p.v) * 0.0023 +
-          (Math.abs(p.x) > 7.4 ? p.v * 0.006 : 0) +
+          (Math.abs(p.x) > 7.4 ? Math.abs(p.v) * 0.006 : 0) +
           p.impact
       : 0,
     t,
     0.04,
   )
 }
+let lastHit

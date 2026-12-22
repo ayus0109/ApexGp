@@ -8,8 +8,10 @@ import {
   speedCap,
 } from './rules.js'
 import { pitStep } from './pits.js'
+import { selectDirection } from './direction.js'
 import { zones, wing } from './power.js'
-import { frame, length, wrap, pace, clamp } from './circuit.js'
+import { roadAt, length, wrap, pace, clamp } from './circuit.js'
+const roadSample={t:{y:0},bend:0,bank:0}
 
 export const roster = [
   ['L. Moretti', 0x1468ee],
@@ -96,6 +98,8 @@ export class Race {
           stops: 0,
           nextTyre: this.wet ? 4 : 2,
           wingDamage: 0,
+          rearDamage: 0,
+          damagedSide: 0,
           floorDamage: 0,
           bendDamage: 0,
           hitUntil: 0,
@@ -166,7 +170,7 @@ export class Race {
         m.set(car.marks)
         car.marks = m
       }
-      const road = frame(d),
+      const road = roadAt(d,roadSample),
         { bend } = road
       let trajectory
       car.impact = Math.max(0, car.impact - dt)
@@ -176,7 +180,7 @@ export class Race {
         if (this.qualifying) break
         if (
           !other.inactive &&
-          !other.finished &&
+          !other.finished && !other.dnf &&
           !other.pit &&
           dist > 5 &&
           dist < 52
@@ -188,13 +192,14 @@ export class Race {
       }
       const computer = car !== p
       let command = computer ? ai(this, car) : input
-      if (!computer && car.setup.brakeAssist && !car.pit && v > 0) {
+      if (!computer && car.setup.brakeAssist && !car.pit && v > 0 && Math.cos(car.yaw) > .6) {
         const brake = clamp((v - pace(d + 10, 28, this.wet)) * 0.3, 0, 1)
         if (brake > (input.brake || 0)) command = { ...input, brake }
       }
       const cap = this.qualifying ? Infinity : speedCap(this, car)
       if (v > cap) command = { ...command, gas: false, brake: 0.6 }
       command = pitStep(this, car, dt, command)
+      if (!computer) command = selectDirection(car, command, dt, input)
       const cell = Math.floor(wrap(d) / 8),
         onLine = Math.max(0, 1 - Math.abs(x) / 4)
       const rubber = this.rubber[cell]
@@ -295,23 +300,42 @@ export class Race {
           front = rear === a ? b : a
         if (Math.abs(ds) > 4.25 && Math.abs(dx) < 1.85) {
           rear.d -= 5.2 - Math.abs(ds)
-          if (rear.v > front.v + 2) rear.impact = 0.26
-          if (
-            rear.v - front.v > 10 &&
-            this.time >= rear.hitUntil &&
-            this.time > 1
-          )
-            penalty(this, rear, 'Causing contact')
-          if (this.time > 1) impact(this, rear, rear.v - front.v)
-          rear.v = Math.min(rear.v, front.v * 0.96)
+          const signA = Math.cos(rear.yaw),signB = Math.cos(front.yaw)
+          const closing=rear.v*signA-front.v*signB
+          if(closing<=0)continue
+          if(closing>2)rear.impact=Math.max(rear.impact,Math.min(.32,closing*.018))
+          const side=Math.sign(front.x-rear.x)
+          if (this.time > 1) {
+            const cause=front.v*signB<0 ? front : rear
+            if (closing>10 && this.time >=cause.hitUntil) penalty(this,cause,'Causing contact')
+            impact(this,rear,closing,side,signA>=0?'nose':'tail')
+            impact(this,front,closing*(signB<0?.91:.55),-side,signB>=0?'tail':'nose')
+          }
+          // Deformable noses absorb part of the impulse. Propagate the
+          // remainder into the leading car without changing gear direction.
+          if(signA>.7 && signB>.7 && rear.v>=0 && front.v>=0){
+            rear.v=Math.min(rear.v,front.v*.96)
+            front.v=Math.min(96,front.v+Math.min(10,closing*.34))
+          } else {
+            rear.v*=.12
+            front.v*=.12
+          }
         } else {
-          const separate = (2.05 - Math.abs(dx)) * 0.5 * Math.sign(dx || 1)
+          const side=Math.sign(dx||1)
+          const lateral=(a.v*Math.sin(a.yaw+a.sideslip)-b.v*Math.sin(b.yaw+b.sideslip))*side
+          if(this.time>1 && lateral>1.3){
+            impact(this,a,lateral,side,'side')
+            impact(this,b,lateral,-side,'side')
+            a.yawRate-=side*Math.min(.7,lateral*.04)
+            b.yawRate+=side*Math.min(.7,lateral*.04)
+          }
+          const separate = (2.05 - Math.abs(dx)) * 0.5 * side
           a.x -= separate
           b.x += separate
           a.sideslip -= separate * 0.14
           b.sideslip += separate * 0.14
-          a.yaw *= 0.6
-          b.yaw *= 0.6
+          if(a!==p)a.yaw *= 0.6
+          if(b!==p)b.yaw *= 0.6
         }
       }
     }
@@ -320,15 +344,15 @@ export class Race {
         car.x = Math.sign(car.x) * 10.62
         const side = Math.sign(car.x)
         const normalSpeed = Math.abs(Math.sin(car.yaw + car.sideslip) * car.v)
-        car.yaw = -side * 0.081
-        car.sideslip = -side * Math.min(0.1, normalSpeed * 0.005)
-        car.yawRate = -side * 0.18
-        if (!car.impact) {
-          impact(this, car, normalSpeed, side)
-          car.v = Math.max(0, car.v - normalSpeed * 0.78 - car.v * 0.062)
-          car.impact = clamp(normalSpeed * 0.026, 0.11, 0.45)
-          car.impactSide = side
-        }
+        const dir = car.v<0?-1:1
+        if (side*Math.sin(car.yaw+car.sideslip)*dir <=0) continue
+        impact(this,car,normalSpeed,side,dir<0?'tail':'wall')
+        const heading = Math.round(car.yaw/Math.PI)*Math.PI
+        const turn = -side*dir*Math.sign(Math.cos(heading))
+        car.yaw = heading + turn * .081
+        car.sideslip = turn * Math.min(.1,normalSpeed*.005)
+        car.yawRate = turn*.18
+        car.v = dir*Math.max(0,Math.abs(car.v)*.938 - normalSpeed*.78)
       }
   }
 }

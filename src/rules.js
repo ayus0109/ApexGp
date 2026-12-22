@@ -19,16 +19,26 @@ export function limitCheck(r, c) {
   }
   c.out = out
 }
-export function impact(r, c, speed, side = 0) {
-  if (speed < 5 || r.time < c.hitUntil) return
-  c.hitPoint = { d: c.d, v: c.v, x: c.x }
-  c.hitUntil = r.time + 1
+export function impact(r, c, speed, side = 0, kind='nose') {
+  if (speed < 1.3 || (r.time < c.hitUntil && speed < (c.hitPoint?.speed || 0) + 6)) return
+  c.impact = Math.max(c.impact,clamp(speed*.014,.07,.5))
+  c.impactSide = side
+  const h=c.hitPoint = { d: c.d, v: c.v, x: c.x, yaw:c.yaw, side, kind, speed, time:r.time }
+  c.hitUntil = r.time + .46
   const severity = speed / (c.durability || 1)
-  c.wingDamage = clamp(c.wingDamage + severity / 55, 0, 1)
-  c.floorDamage = clamp(c.floorDamage + severity / 105, 0, 1)
+  const tail=kind==='tail'
+  if(severity<3)return
+  const previous=c.wingDamage
+  if(tail)c.rearDamage=clamp(c.rearDamage+severity/38,0,1)
+  else c.wingDamage = clamp(c.wingDamage + severity / (kind==='side'?58:33), 0, 1)
+  if(!tail && !c.damagedSide)c.damagedSide=side || -1
+  h.detached=previous<.68 && c.wingDamage>=.68
+  h.wingSide=c.damagedSide
+  c.floorDamage = clamp(c.floorDamage + severity / (kind==='side'?59:105), 0, 1)
   if (severity > 18) c.bendDamage = Math.sign(side || 1) * 0.06
-  if (severity > 24) c.tyres[side > 0 ? 1 : 0].puncture = true
+  if (severity > 24) c.tyres[(tail?2:0)+(side > 0 ? 1 : 0)].puncture = true
   if (severity > 43) c.dnf = true
+  if(severity<5)return
   const level = severity > 33 ? 3 : severity > 19 ? 2 : 1
   if (level >= r.level) {
     r.level = level

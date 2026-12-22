@@ -44,6 +44,16 @@ export function selectCircuit(i = 0) {
       )
       .join('') + 'Z'
 }
+// Physics only needs slope, bank and curvature. Reuse the same sample for
+// each synchronous integration step, without allocating Three vectors.
+export function roadAt(d,out) {
+  const u=(wrap(d)*n)/length, j=Math.floor(u), f=u-j
+  const a=track[j%n], b=track[(j+1)%n]
+  out.t.y=a.t.y+(b.t.y-a.t.y)*f
+  out.bank=a.bank+(b.bank-a.bank)*f
+  out.bend=a.bend+(b.bend-a.bend)*f
+  return out
+}
 export function frame(d) {
   const u = (wrap(d) * n) / length,
     i = Math.floor(u) % n
@@ -69,19 +79,15 @@ export const mapPoint = (p) => [p.x, p.z]
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
 export const damp = (a, b, s, dt) => a + (b - a) * (1 - Math.exp(-s * dt))
 export function pace(d, grip = 31, wet = false) {
-  let target = wet ? 80 : 86
+  let target2 = wet ? 6400 : 7396
+  const lateral=grip*(wet?.51:.78),decel=wet?27:40
   for (let ahead = 0; ahead <= 220; ahead += 10) {
     const k = Math.abs(
       track[Math.floor((wrap(d + ahead) * n) / length) % n].bend,
     )
-    target = Math.min(
-      target,
-      Math.sqrt(
-        (grip * (wet ? 0.51 : 0.78)) / (k + 0.0001) + ahead * (wet ? 27 : 40),
-      ),
-    )
+    target2=Math.min(target2,lateral/(k+.0001)+ahead*decel)
   }
-  return target
+  return Math.sqrt(target2)
 }
 
 selectCircuit()

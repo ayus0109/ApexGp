@@ -2,7 +2,7 @@ import * as T from 'three'
 import { add, batch, paint, flat } from './materials.js'
 import { frame } from './circuit.js'
 
-// Track control vehicle and breakaway carbon shards. The vehicle tracks the
+// Track control vehicle with beacon. The vehicle tracks the
 // same safety-car distance that governs the leader's pace.
 export function trackside(scene) {
   const car = new T.Group()
@@ -46,14 +46,6 @@ export function trackside(scene) {
   }
   batch(car)
   scene.add(car)
-  const bits = new T.InstancedMesh(
-    new T.BoxGeometry(0.117, 0.017, 0.083),
-    dark,
-    80,
-  )
-  bits.frustumCulled = false
-  scene.add(bits)
-  const item = new T.Object3D()
   return (r) => {
     car.visible = r.level === 3 && Number.isFinite(r.safetyD)
     if (car.visible) {
@@ -62,26 +54,5 @@ export function trackside(scene) {
       car.rotation.set(Math.asin(t.y), -angle, 0, 'YXZ')
       beacon.color.setRGB(r.time % 0.24 < 0.1 ? 10 : 0.8, 1.9, 0.018)
     }
-    let count = 0
-    for (const c of r.cars) {
-      const age = r.time - c.hitUntil + 1
-      if (!c.hitPoint || age > 1.65 || age < 0 || c.inactive) continue
-      const { p, t, r: side } = frame(c.hitPoint.d)
-      for (let j = 0; j < 4; j++) {
-        item.position
-          .copy(p)
-          .addScaledVector(t, c.hitPoint.v * 0.29 * age)
-          .addScaledVector(side, c.hitPoint.x + (j - 1.52) * age * 2)
-        item.position.y += Math.max(
-          0.035,
-          0.32 + age * (3 + j * 0.9) - 6 * age * age,
-        )
-        item.rotation.set(12 * age, j + 7 * age, j * age * 8)
-        item.updateMatrix()
-        bits.setMatrixAt(count++, item.matrix)
-      }
-    }
-    bits.count = count
-    if (count) bits.instanceMatrix.needsUpdate = true
   }
 }

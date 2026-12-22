@@ -17,6 +17,9 @@ import { rubberLine } from './asphalt.js'
 import atlasURL from './paddock.webp'
 import groveURL from './grove.webp'
 import skyURL from './sky.webp'
+import coursesURL from './circuits/venues.bin?url&inline'
+import { readCourse, roadMeshes } from './circuits/ribbons.js'
+import { landmarks, styleFor } from './circuits/landmarks.js'
 
 const rng = random(34)
 function grassSurface() {
@@ -97,9 +100,12 @@ function gridPaint(scene) {
 
 export async function scenery(scene) {
   const loader = new T.TextureLoader()
-  const [sky, grove, atlas] = await Promise.all(
-    [skyURL, groveURL, atlasURL].map((url) => loader.loadAsync(url)),
-  )
+  const [sky, grove, atlas, bytes] = await Promise.all([
+    ...[skyURL, groveURL, atlasURL].map((url) => loader.loadAsync(url)),
+    fetch(coursesURL).then((response) => response.arrayBuffer()),
+  ])
+  const course = readCourse(bytes, venue.name, length)
+  const style = styleFor(venue.theme)
   grove.colorSpace = T.SRGBColorSpace
   sky.colorSpace = T.SRGBColorSpace
   const light = sunset(scene, sky)
@@ -107,15 +113,16 @@ export async function scenery(scene) {
   atlas.anisotropy = 8
   const road = pavement(),
     grass = grassSurface()
-  const street = venue.theme === 'street'
+  const street = venue.theme === 'street' || venue.theme === 'neon'
+  if (style.ground) grass.color.setHex(style.ground)
   if (venue.theme === 'mesa') grass.color.setHex(0xdf9453)
   if (venue.theme === 'moor') grass.color.setHex(0xaccded)
   const white = matte(0xf5f5ea),
     metal = matte(0x85878e),
     dark = matte(0x20232c),
-    scarlet = matte(0xd40c1d)
+    scarlet = matte(style.accent)
   const kerbTex = painted(256, 1024, (c, w, h) => {
-    c.fillStyle = '#df0c1c'
+    c.fillStyle = style.kerb
     c.fillRect(0, 0, w, h / 2)
     c.fillStyle = '#f6f6ec'
     c.fillRect(0, h / 2, w, h / 2)
@@ -220,7 +227,15 @@ export async function scenery(scene) {
     mat.side = T.DoubleSide
     return add(scene, buffer(verts, uv, ids), mat, 0, 0, 0, false)
   }
-  const surfaceMesh = strip(road, -7.6, 0, 7.6, 0, length / 106)
+  const turf = matte(style.turf)
+  const surfaceMesh = roadMeshes(scene, course, {
+    Road: road,
+    Kerb: kerb,
+    Grass: grass,
+    Turf: turf,
+    Steel: metal,
+    Fence: fence,
+  })
   const updateRubber = rubberLine(surfaceMesh.geometry)
   // frame() wraps negative distances. The lane only needs one continuous strip.
   const laneMat = matte(0xe7e7ef, { map: road.map })
@@ -231,7 +246,6 @@ export async function scenery(scene) {
   strip(white, 8.15, 0.085, 8.26, 0.085, 6, -113, 84)
   strip(white, 8.9, 0.09, 11.36, 0.09, 6, -41, -40.82)
   strip(white, 8.9, 0.09, 11.36, 0.09, 6, -35, -34.82)
-  const turf = matte(0x47785e)
   const blocks = new Map()
   const obj = new T.Object3D()
   function block(mat, d, x, y, w, h, l, tilt = 0, rot = 0) {
@@ -252,14 +266,6 @@ export async function scenery(scene) {
   const span = length / panelCount
   for (const side of [-1, 1]) {
     const s = side
-    strip(kerb, s * 7.45, 0.018, s * 8.52, 0.065, 5)
-    strip(turf, s * 8.52, 0.061, s * 9.1, 0.012)
-    strip(grass, s * 8.51, 0, s * 32, -0.22, 15, 0, length, 2)
-    strip(grass, s * 32, -0.22, s * 70, 2, 20, 0, length, 3)
-    strip(metal, s * 11.95, 0, s * 11.95, 0.92)
-    for (let j = 0; j < 3; j++)
-      strip(metal, s * 11.88, 0.1 + j * 0.29, s * 11.95, 0.25 + j * 0.29)
-    strip(fence, s * 12, 0.88, s * 12, 3.15, 1.65, 0, length, 1.32)
     for (let d = 0; d < length; d += 5.5)
       block(metal, d, s * 12, 1.6, 0.093, 3.2, 0.1)
     for (let i = 0; i < panelCount; i++) {
@@ -279,7 +285,7 @@ export async function scenery(scene) {
     for (let i = 0; i < 570; i++) {
       const d = rng() * length
       if (d < 270 || d > length - 230) continue
-      if (street) continue
+      if (street || (style.sparse && i % style.sparse !== 0)) continue
       const x = 28 + rng() * 29,
         size = (10 + rng() * 14) * (0.72 + 0.28 * Math.sin(d * 0.008))
       const p = position(d, s * x, -2)
@@ -347,10 +353,10 @@ export async function scenery(scene) {
   const glass = flat(0xffffff, { map: garages })
   const flags = matte(0xffffff, {
     map: painted(128, 96, (c) => {
-      c.fillStyle = '#e20e23'
-      c.fillRect(0, 0, 128, 96)
-      c.fillStyle = '#fff'
-      c.fillRect(0, 32, 128, 32)
+      style.flags.forEach((col, i) => {
+        c.fillStyle = col
+        c.fillRect(0, 32 * i, 128, 32)
+      })
     }),
   })
   for (let j = -7; j < 9; j++) {
@@ -391,10 +397,17 @@ export async function scenery(scene) {
       block(flags, d + 1.31, 16, 12.73, 2.6, 1.54, 0.04, 0, Math.PI / 2 + 0.54)
     }
   }
-  for (const d of [0, 203, 775, 1330, 1910, 2560, 3220]) {
+  const eventLogo = matte(0xffffff, {
+    map: label(venue.name.toUpperCase(), '#121a27', '#fff'),
+  })
+  for (const [i, d] of [
+    0,
+    203,
+    ...[0.21, 0.37, 0.54, 0.73, 0.88].map((u) => length * u),
+  ].entries()) {
     for (const side of [-1, 1]) block(metal, d, side * 11.4, 3, 0.5, 6, 1.25)
     block(dark, d, 0, 6.85, 24, 2.5, 1.25)
-    block(signs[d % 4], d, 0, 6.85, 12, 2.45, 1.32)
+    block(i ? signs[i % 4] : eventLogo, d, 0, 6.85, 12, 2.45, 1.32)
     for (const s of [-1, 1]) {
       block(metal, d + s * 0.61, 0, 5.52, 23.1, 0.15, 0.14)
       block(metal, d + s * 0.61, 0, 8.19, 23.1, 0.12, 0.16)
@@ -523,6 +536,7 @@ export async function scenery(scene) {
     cull(set, matrices, 375)
     scene.add(set)
   }
+  const updateLandmarks = landmarks(scene, venue, style)
   const seen = new T.Vector3(9999, 0, 0)
   const update = (camera, p, weather = 0, race) => {
     updateRubber(race)
@@ -541,17 +555,33 @@ export async function scenery(scene) {
     }
     light(camera, p, weather)
     const night = weather === 2
+    updateLandmarks(night)
+    eventLogo.emissive.setHex(night ? 0x101524 : 0)
     forest.material.color.setHex([0xe1edff, 0x9caeb7, 0x293454][weather])
     crowd.color.setHex([0xdddfe8, 0xbfc8dd, 0x7e90b9][weather])
     pitLight.color.setRGB(...(night ? [10, 13, 17] : [0.41, 0.43, 0.47]))
     bulb.color.setRGB(...(night ? [19, 23, 26] : [3, 2.51, 1.8]))
     for (const m of signs) m.emissive.setHex(night ? 0x101524 : 0)
-    if (night)
-      lamps.sort((a, b) => a.distanceToSquared(p) - b.distanceToSquared(p))
+    let first,second
+    if(night){
+      let near=Infinity,next=Infinity
+      for(const point of lamps){
+        const d=point.distanceToSquared(p)
+        if(d<near) {
+          second=first
+          next=near
+          first=point
+          near=d
+        } else if(d<next) {
+          second=point
+          next=d
+        }
+      }
+    }
     pools.forEach((lamp, i) => {
       lamp.visible = night
       if (night) {
-        lamp.position.copy(lamps[i])
+        lamp.position.copy(i ? second : first)
         lamp.intensity =
           940 *
           Math.min(1, Math.max(0, (36 - lamp.position.distanceTo(p)) / 10))

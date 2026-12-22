@@ -1,4 +1,5 @@
 import { display, menuKey } from './mfd.js'
+import { frameMonitor, proximity } from './telemetry.js'
 import { zones } from './power.js'
 import { team, headquarters, enter, award } from './career.js'
 import { Recorder, stages, solo, trace, advance, lineUp } from './sessions.js'
@@ -17,7 +18,10 @@ const $ = (s) => document.querySelector(s)
 const el = (id) => document.getElementById(id)
 const panel = el('panel'),
   canvas = el('game')
+const stats=frameMonitor(canvas,el('frameStats'))
+let showStats = false
 const keys = {
+  KeyZ: 'reverse',
   KeyB: 'rear',
   KeyX: 'clutch',
   KeyW: 'gas',
@@ -294,6 +298,8 @@ el('configure').onclick = setup
 const bindings = [
   ['Accelerate', 'W ↑'],
   ['Brake', 'S ↓'],
+  ['Hold for reverse', 'Z'],
+  ['Graphics and FPS', 'F3'],
   ['Steer left / right', 'A D ← →'],
   ['ERS boost', 'Space'],
   ['Shift down / up', 'Q E'],
@@ -324,7 +330,7 @@ el('controls').onclick = () =>
           '</span></div>',
       )
       .join('') +
-      '<p>Brake before tight corners. Hold boost while accelerating on straights. Braking recharges the battery.</p><p>Turn on the racing line in Race setup. Green means accelerate, yellow means lift and red means brake.</p><p>Gamepad - Left stick to steer, triggers for gas and brake, A for boost, Y for camera and Start to pause.</p><p>On a touchscreen, use the buttons on the track. Landscape gives you a wider view.</p>',
+      '<p>Hold Z to brake and reverse. Use W to drive forward again in automatic. Hold B to check behind you. In manual, shift down through neutral to R when stopped.</p><p>For a lane change, tap to turn and tap the opposite key to straighten. A yellow arrow warns of approaching traffic. Red means a car is alongside.</p><p>Use the left stick to steer, triggers for gas and brake, A for boost, Y for camera, right stick click for reverse, and Start to pause. Adjust stick response in Car setup &amp; assists.</p><p>On touchscreens, hold REV to back up. Landscape gives you a wider view.</p>',
     [['Got it', close]],
   )
 let race,
@@ -388,6 +394,7 @@ function home() {
   }
   weekend = null
   state = 'menu'
+  stats(0,false)
   panel.close()
   clearInput()
   sound(null)
@@ -642,6 +649,11 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (!['grid', 'racing'].includes(state)) return
+  if (e.code === 'F3') {
+    e.preventDefault()
+    showStats=!showStats
+    return
+  }
   if (menuKey(e.code, race.player)) {
     e.preventDefault()
     return
@@ -833,19 +845,18 @@ function hud() {
     'inset(0 ' +
     Math.min(100, Math.max(0, ((1 - p.rev) * 100) / 0.44)) +
     '% 0 0)'
-  let left = false,
-    right = false
-  if (!race.qualifying && !p.pit && state === 'racing') {
-    for (const rival of order) {
-      if (rival === p || rival.pit || rival.finished || rival.dnf) continue
-      const away = gap(p, rival)
-      if (away < -5.4 || away > 2.5 || Math.abs(rival.x - p.x) > 4.5) continue
-      if (rival.x < p.x) left = true
-      else right = true
-    }
+  const levels=proximity(race,order,gap)
+  for (const [i,id] of ['rivalLeft','rivalRight'].entries()) {
+    el(id).hidden=state!=='racing'||!levels[i]
+    el(id).classList.toggle('approach',levels[i]===1)
   }
-  el('rivalLeft').hidden = !left
-  el('rivalRight').hidden = !right
+  const failures=[]
+  if(p.wingDamage>.05)failures.push('Front wing  '+Math.round(p.wingDamage*100)+'%')
+  if(p.rearDamage>.05)failures.push('Rear wing  '+Math.round(p.rearDamage*100)+'%')
+  if(p.floorDamage>.05)failures.push('Floor  '+Math.round(p.floorDamage*100)+'%')
+  p.tyres.forEach((tyre,i)=>{ if(tyre.puncture)failures.push(['FL','FR','RL','RR'][i]+' puncture') })
+  el('damage').hidden=!failures.length || !el('mfd').hidden
+  el('damage').textContent=failures.join('\n')
   $('.energy i').style.width = p.charge * 100 + '%'
   $('.energy span').textContent = Math.round(p.charge * 100) + '%'
   el('lights').hidden = state !== 'grid'
@@ -862,6 +873,8 @@ function hud() {
         ? p.stop
           ? 'Service ' + p.stop.toFixed(1)
           : 'Pit 80 km/h'
+        : p.gear<0 ? 'Reverse'
+        : Math.cos(p.yaw)<-.42 ? 'Wrong way'
         : race.radioEnd > race.time
           ? race.radio
           : race.flag
@@ -895,7 +908,7 @@ function hud() {
   }
 }
 let padCamera = false,
-  padPause = false
+  padPause = false, lastBuzz=0
 function controls() {
   let devices
   try {
@@ -941,6 +954,19 @@ function controls() {
   const x = pad.axes[0] || 0
   const { stickDead, stickCurve } = race.player.setup
   const dead = stickDead / 100
+  const threshold = race.player.setup.pedalDead/100
+  const pedal = i=>Math.max(0,((buttons[i]?.value||0)-threshold)/(1-threshold))
+  const rumble=pad.vibrationActuator
+  const now=performance.now(),p=race.player
+  if(state==='racing' && rumble?.playEffect && p.setup.haptics>0 && now>lastBuzz+85){
+    const power = p.setup.haptics*.01
+    const strongMagnitude=power*Math.min(1,p.impact*3+p.kerb*.44+p.flat*.29)
+    const weakMagnitude=power*Math.min(1,p.skid*.43+p.grass*.38+p.impact*2)
+    if(Math.max(strongMagnitude,weakMagnitude)>.04){
+      lastBuzz=now
+      try{rumble.playEffect('dual-rumble',{duration:95,strongMagnitude,weakMagnitude})?.catch(()=>{})}catch{}
+    }
+  }
   const axis =
     Math.sign(x) *
     Math.max(0, (Math.abs(x) - dead) / (1 - dead)) ** (stickCurve / 100)
@@ -948,9 +974,10 @@ function controls() {
     ...input,
     axis,
     clutch: input.clutch || buttons[10]?.pressed,
+    reverse: input.reverse || buttons[11]?.pressed,
     rear: input.rear || buttons[1]?.pressed,
-    gas: input.gas || buttons[7]?.value,
-    brake: input.brake || buttons[6]?.value,
+    gas: input.gas || pedal(7),
+    brake: input.brake || pedal(6),
     boost: input.boost || buttons[0]?.pressed,
   }
 }
@@ -970,6 +997,7 @@ function tick(now) {
   if (!['racing', 'grid', 'paused'].includes(state)) return
   const command = controls()
   if (!['racing', 'grid'].includes(state)) return
+  stats(now,showStats)
   const dt = Math.min(0.15, Math.max(0, (now - lastFrame) / 1000))
   lastFrame = now
   elapsed += dt
@@ -987,7 +1015,7 @@ function tick(now) {
     }
   } else {
     stepTime += dt
-    while (stepTime >= 1 / 120 && !race.player.finished && !race.player.dnf) {
+    while (stepTime >= 1 / 120 && !race.player.finished) {
       race.step(1 / 120, command)
       stepTime -= 1 / 120
     }
@@ -1001,9 +1029,12 @@ function tick(now) {
     }
   }
   sound(race.player, command.gas, race.wet, race)
-  render(race, command.rear ? 6 : mode, dt)
+  render(race, race.player.dnf ? 0 : command.rear ? 6 : mode, dt)
   hud()
-  if (race.player.dnf) finish()
+  if (race.player.dnf) {
+    el('message').textContent='Retired · R to rewind'
+    if(race.time-(race.player.hitPoint?.time??-10)>2.6)finish()
+  }
   else if (race.player.finished) classify()
 }
 requestAnimationFrame(tick)

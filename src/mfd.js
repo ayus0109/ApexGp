@@ -125,7 +125,7 @@ export function display(r) {
       .join('') +
     '</div><small>Damage &nbsp; Wing ' +
     round(c.wingDamage * 100) +
-    '% &nbsp; Floor ' +
+    '% &nbsp; Rear ' +round(c.rearDamage*100)+'% &nbsp; Floor ' +
     round(c.floorDamage * 100) +
     '%</small>'
 }
